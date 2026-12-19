@@ -1,0 +1,1757 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <title>Nexa Player — Mobile Home UI</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts: Roboto & Inter for authentic Android Media Player typography -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Roboto:wght@400;500;700&display=swap" rel="stylesheet">
+    <!-- Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+    
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Roboto', 'Inter', 'sans-serif'],
+                    },
+                    colors: {
+                        nexa: {
+                            bg: '#101318',         // Exact matte dark background
+                            surface: '#151920',    // Bottom navigation bar surface
+                            actionbar: '#191E28',  // Selection & Picker bottom bar surface
+                            pill: '#1C212A',       // Top action chips & date badges
+                            pillActive: '#232D3F', // Active bottom nav pill
+                            hover: '#171B22',      // Subtle row tap feedback
+                            blue: '#669DF6',       // Periwinkle/Cornflower blue accent
+                            fab: '#558FF5',        // Circular Resume button solid blue
+                            fabHover: '#4680E8',
+                            folder: '#686D76',     // Solid matte folder gray
+                            badge: '#EA3829',      // Red notification circle
+                            textMain: '#F1F3F4',
+                            textMuted: '#8E949E',
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        .no-scrollbar::-webkit-scrollbar {
+            display: none;
+        }
+        .no-scrollbar {
+            -ms-overflow-style: none;
+            scrollbar-width: none;
+        }
+
+        .custom-scroll::-webkit-scrollbar {
+            width: 3px;
+        }
+        .custom-scroll::-webkit-scrollbar-track {
+            background: transparent;
+        }
+        .custom-scroll::-webkit-scrollbar-thumb {
+            background: #252B36;
+            border-radius: 9999px;
+        }
+
+        .safe-header-top {
+            padding-top: calc(env(safe-area-inset-top, 0px) + 12px);
+        }
+
+        /* Generous bottom clearance on all bottom bars so nothing ever touches Android system nav buttons */
+        .safe-nav-footer {
+            padding-top: 10px;
+            padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 34px);
+        }
+
+        .safe-picker-spacer {
+            height: calc(env(safe-area-inset-bottom, 0px) + 32px);
+        }
+
+        .safe-sheet-footer {
+            padding-top: 12px;
+            padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 34px);
+        }
+
+        .row-pressable {
+            -webkit-touch-callout: none;
+            -webkit-user-select: none;
+            user-select: none;
+        }
+    </style>
+</head>
+<body class="bg-[#080A0D] text-nexa-textMain font-sans antialiased min-h-screen flex items-center justify-center p-0 sm:p-4 selection:bg-nexa-blue selection:text-white">
+
+    <!-- Mobile App Frame -->
+    <div id="app-shell" class="relative w-full max-w-[390px] h-[100dvh] sm:h-[780px] bg-nexa-bg sm:rounded-[32px] sm:border-[5px] sm:border-[#1E232B] flex flex-col overflow-hidden shadow-[0_24px_60px_rgba(0,0,0,0.85)]">
+        
+        <!-- MAIN STAGE ABOVE FOOTER -->
+        <div class="relative flex-1 min-h-0 flex flex-col overflow-hidden">
+
+            <!-- Top Header -->
+            <header class="shrink-0 bg-nexa-bg px-4 safe-header-top pb-1.5 z-20">
+                <div id="normal-header" class="flex items-center justify-between h-11">
+                    <div onclick="resetToHome()" class="flex items-center gap-1.5 cursor-pointer select-none">
+                        <span class="text-[22px] font-bold tracking-tight text-white leading-none">Nexa</span>
+                        <span class="text-[22px] font-bold tracking-tight text-nexa-blue leading-none">Player</span>
+                    </div>
+
+                    <div class="flex items-center gap-1.5 text-[#E8EAED]">
+                        <button onclick="toggleSearch()" aria-label="Search" class="p-2 rounded-full hover:bg-nexa-hover active:bg-nexa-pill transition-colors">
+                            <svg class="w-[22px] h-[22px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                <circle cx="11" cy="11" r="7.5"/>
+                                <line x1="20.5" y1="20.5" x2="16.5" y2="16.5"/>
+                            </svg>
+                        </button>
+
+                        <button onclick="showToast('More options')" aria-label="More options" class="p-2 -mr-1.5 rounded-full hover:bg-nexa-hover active:bg-nexa-pill transition-colors">
+                            <svg class="w-[21px] h-[21px] fill-current" viewBox="0 0 24 24">
+                                <circle cx="12" cy="5.5" r="1.75"/>
+                                <circle cx="12" cy="12" r="1.75"/>
+                                <circle cx="12" cy="18.5" r="1.75"/>
+                            </svg>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Selection Mode Header -->
+                <div id="selection-header" class="hidden flex items-center justify-between h-11">
+                    <div class="flex items-center gap-3">
+                        <button onclick="exitSelectionMode()" aria-label="Cancel selection" class="p-1.5 -ml-1.5 rounded-full text-[#E8EAED] hover:bg-nexa-hover active:bg-nexa-pill transition-colors">
+                            <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                                <line x1="18" y1="6" x2="6" y2="18"/>
+                                <line x1="6" y1="6" x2="18" y2="18"/>
+                            </svg>
+                        </button>
+                        <span id="selection-count-text" class="text-[18px] font-semibold text-white leading-none">1 selected</span>
+                    </div>
+
+                    <div class="flex items-center gap-1 text-[#E8EAED]">
+                        <button onclick="actionPlayAll()" aria-label="Play All" title="Play All" class="p-2 rounded-full hover:bg-nexa-hover active:bg-nexa-pill transition-colors">
+                            <svg class="w-[21px] h-[21px] fill-current" viewBox="0 0 24 24">
+                                <path d="M8 5v14l11-7z"/>
+                            </svg>
+                        </button>
+
+                        <button onclick="actionShowInfo()" aria-label="Info" title="Info" class="p-2 rounded-full hover:bg-nexa-hover active:bg-nexa-pill transition-colors">
+                            <svg class="w-[20px] h-[20px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                <circle cx="12" cy="12" r="9.5"/>
+                                <line x1="12" y1="16" x2="12" y2="11.5"/>
+                                <circle cx="12" cy="8" r="0.8" fill="currentColor" stroke="none"/>
+                            </svg>
+                        </button>
+
+                        <button onclick="showToast('More selection options')" aria-label="More options" class="p-2 -mr-1.5 rounded-full hover:bg-nexa-hover active:bg-nexa-pill transition-colors">
+                            <svg class="w-[21px] h-[21px] fill-current" viewBox="0 0 24 24">
+                                <circle cx="12" cy="5.5" r="1.75"/>
+                                <circle cx="12" cy="12" r="1.75"/>
+                                <circle cx="12" cy="18.5" r="1.75"/>
+                            </svg>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Collapsible Search Bar -->
+                <div id="search-box" class="hidden mt-2 mb-1">
+                    <div class="relative flex items-center">
+                        <input 
+                            id="search-input"
+                            type="text" 
+                            oninput="handleSearch(this.value)"
+                            placeholder="Search folders or videos..." 
+                            class="w-full bg-nexa-pill text-sm text-white placeholder-nexa-textMuted pl-4 pr-9 py-2 rounded-full border border-[#282F3C] focus:outline-none focus:border-nexa-blue"
+                        >
+                        <button onclick="toggleSearch()" class="absolute right-3 text-nexa-textMuted hover:text-white">
+                            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                <line x1="18" y1="6" x2="6" y2="18"/>
+                                <line x1="6" y1="6" x2="18" y2="18"/>
+                            </svg>
+                        </button>
+                    </div>
+                </div>
+            </header>
+
+            <!-- VIDEO TAB CONTENT -->
+            <div id="tab-video-content" class="flex-1 flex flex-col overflow-hidden z-10">
+                
+                <!-- COLLAPSIBLE SUB-HEADER -->
+                <div id="collapsible-header" class="shrink-0 will-change-transform">
+                    <div id="quick-pills-row" class="flex items-center gap-2.5 px-4 py-2 overflow-x-auto no-scrollbar">
+                        <button onclick="showToast('Enter PIN for Private Folder')" class="shrink-0 flex items-center gap-2 bg-nexa-pill hover:bg-[#242A35] active:scale-[0.98] px-3.5 py-[7px] rounded-full transition-all">
+                            <svg class="w-[14px] h-[14px] text-[#9AA5B4]" viewBox="0 0 24 24" fill="currentColor">
+                                <path d="M18 8h-1V6c0-2.76-2.24-5-5-5S7 3.24 7 6v2H6c-1.1 0-2 .9-2 2v10c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V10c0-1.1-.9-2-2-2zm-6 9c-1.1 0-2-.9-2-2s.9-2 2-2 2 .9 2 2-.9 2-2 2zm3.1-9H8.9V6c0-1.71 1.39-3.1 3.1-3.1 1.71 0 3.1 1.39 3.1 3.1v2z"/>
+                            </svg>
+                            <span class="text-[13px] font-medium text-[#E4E7EC] whitespace-nowrap">Private Folder</span>
+                        </button>
+
+                        <button onclick="showToast('Showing Recent Videos')" class="shrink-0 flex items-center gap-2 bg-nexa-pill hover:bg-[#242A35] active:scale-[0.98] px-3.5 py-[7px] rounded-full transition-all">
+                            <svg class="w-[15px] h-[15px] text-[#E05344]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                <path d="M3 12a9 9 0 1 0 3-6.7L3 8"/>
+                                <path d="M3 3v5h5"/>
+                                <path d="M12 7v5l3 2"/>
+                            </svg>
+                            <span class="text-[13px] font-medium text-[#E4E7EC] whitespace-nowrap">Recent</span>
+                        </button>
+
+                        <button onclick="showToast('Showing Favorites')" class="shrink-0 flex items-center gap-2 bg-nexa-pill hover:bg-[#242A35] active:scale-[0.98] px-3.5 py-[7px] rounded-full transition-all">
+                            <svg class="w-[15px] h-[15px] text-[#F5B82E] fill-current" viewBox="0 0 24 24">
+                                <path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/>
+                            </svg>
+                            <span class="text-[13px] font-medium text-[#E4E7EC] whitespace-nowrap">Favorites</span>
+                        </button>
+
+                        <button onclick="showToast('Showing Playlists')" class="shrink-0 flex items-center gap-2 bg-nexa-pill hover:bg-[#242A35] active:scale-[0.98] px-3.5 py-[7px] rounded-full transition-all">
+                            <svg class="w-[15px] h-[15px] text-[#7A7DF7]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round">
+                                <line x1="4" y1="6" x2="18" y2="6"/>
+                                <line x1="4" y1="12" x2="18" y2="12"/>
+                                <line x1="4" y1="18" x2="12" y2="18"/>
+                                <polygon points="16 15 21 18 16 21 16 15" fill="currentColor" stroke="none"/>
+                            </svg>
+                            <span class="text-[13px] font-medium text-[#E4E7EC] whitespace-nowrap">Playlists</span>
+                        </button>
+                    </div>
+
+                    <div id="filter-sort-row" class="flex items-center justify-between px-4 pt-2 pb-2">
+                        <div class="flex items-center gap-3 min-w-0">
+                            <button id="filter-dropdown-btn" onclick="navigateUpOrHome()" class="flex items-center gap-1.5 text-[13.5px] font-medium text-[#B0B6C0] hover:text-white transition-colors truncate">
+                                <span id="filter-label" class="truncate">All folders</span>
+                                <svg class="w-3 h-3 fill-current mt-0.5 shrink-0" viewBox="0 0 24 24">
+                                    <path d="M7 10l5 5 5-5z"/>
+                                </svg>
+                            </button>
+                            <span id="folder-count-label" class="text-[13px] text-nexa-textMuted shrink-0">23 folders</span>
+                        </div>
+
+                        <div class="flex items-center gap-2.5 text-[#C4C9D2] shrink-0">
+                            <button onclick="showToast('Filter folders')" aria-label="Filter folders" class="p-1 rounded-full hover:text-white hover:bg-nexa-hover transition-colors">
+                                <svg class="w-[17px] h-[17px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+                                    <line x1="4" y1="7" x2="20" y2="7"/>
+                                    <line x1="7" y1="12" x2="17" y2="12"/>
+                                    <line x1="10" y1="17" x2="14" y2="17"/>
+                                </svg>
+                            </button>
+
+                            <span class="w-[1px] h-4 bg-[#262C36]"></span>
+
+                            <button onclick="showToast('List view active')" aria-label="View mode" class="p-1 rounded-full hover:text-white hover:bg-nexa-hover transition-colors">
+                                <svg class="w-[17px] h-[17px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+                                    <line x1="8" y1="7" x2="20" y2="7"/>
+                                    <line x1="8" y1="12" x2="20" y2="12"/>
+                                    <line x1="8" y1="17" x2="20" y2="17"/>
+                                    <circle cx="4.2" cy="7" r="1.1" fill="currentColor" stroke="none"/>
+                                    <circle cx="4.2" cy="12" r="1.1" fill="currentColor" stroke="none"/>
+                                    <circle cx="4.2" cy="17" r="1.1" fill="currentColor" stroke="none"/>
+                                </svg>
+                            </button>
+
+                            <span class="w-[1px] h-4 bg-[#262C36]"></span>
+
+                            <button onclick="openSortSheet()" aria-label="Sort folders" class="p-1 rounded-full hover:text-white hover:bg-nexa-hover transition-colors">
+                                <svg class="w-[17px] h-[17px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                    <path d="M8 18V6M8 6L5 9M8 6l3 3"/>
+                                    <path d="M16 6v12m0 0l-3-3m3 3l3-3"/>
+                                </svg>
+                            </button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Cardless Folder List -->
+                <main id="folder-list-container" class="flex-1 overflow-y-auto custom-scroll pb-20">
+                    <!-- Rendered via JS -->
+                </main>
+
+                <!-- Folder Interior (Subfolders + Videos) List View -->
+                <main id="folder-videos-container" class="hidden flex-1 overflow-y-auto custom-scroll pb-20">
+                    <!-- Rendered via JS -->
+                </main>
+
+            </div>
+
+            <!-- SETTINGS TAB CONTENT -->
+            <div id="tab-settings-content" class="hidden flex-1 overflow-y-auto custom-scroll px-4 pt-2 pb-20">
+                <h2 class="text-xs font-semibold uppercase tracking-wider text-nexa-textMuted mb-3 px-1">Playback & Interface</h2>
+                <div class="divide-y divide-[#1C212A]">
+                    <div onclick="showToast('Hardware Decoder: HW+')" class="py-3.5 px-1 flex items-center justify-between cursor-pointer hover:bg-nexa-hover">
+                        <div>
+                            <p class="text-[15px] text-nexa-textMain">Decoder</p>
+                            <p class="text-xs text-nexa-textMuted mt-0.5">HW+ hardware acceleration enabled</p>
+                        </div>
+                        <span class="text-xs font-medium text-nexa-blue bg-nexa-pill px-2.5 py-1 rounded-md">HW+</span>
+                    </div>
+                    <div onclick="showToast('Theme: Matte Dark')" class="py-3.5 px-1 flex items-center justify-between cursor-pointer hover:bg-nexa-hover">
+                        <div>
+                            <p class="text-[15px] text-nexa-textMain">Theme</p>
+                            <p class="text-xs text-nexa-textMuted mt-0.5">Solid matte dark surface</p>
+                        </div>
+                        <span class="text-xs font-medium text-nexa-textMuted">Dark</span>
+                    </div>
+                    <div onclick="showToast('Gestures configured')" class="py-3.5 px-1 flex items-center justify-between cursor-pointer hover:bg-nexa-hover">
+                        <div>
+                            <p class="text-[15px] text-nexa-textMain">Player Gestures</p>
+                            <p class="text-xs text-nexa-textMuted mt-0.5">Brightness, volume & double-tap seek</p>
+                        </div>
+                        <i data-lucide="chevron-right" class="w-4 h-4 text-nexa-textMuted"></i>
+                    </div>
+                    <div onclick="showToast('Nexa Player v2.4.1')" class="py-3.5 px-1 flex items-center justify-between cursor-pointer hover:bg-nexa-hover">
+                        <div>
+                            <p class="text-[15px] text-nexa-textMain">About Nexa Player</p>
+                            <p class="text-xs text-nexa-textMuted mt-0.5">Version 2.4.1 (Build 2026)</p>
+                        </div>
+                        <i data-lucide="info" class="w-4 h-4 text-nexa-textMuted"></i>
+                    </div>
+                </div>
+            </div>
+
+            <!-- CIRCULAR RESUME FLOATING ACTION BUTTON -->
+            <button 
+                id="circular-resume-btn"
+                onclick="openResumeSheet()"
+                aria-label="Resume last played video"
+                title="Resume Blade.Runner.2099.S01E01"
+                class="bottom-4 absolute right-4 z-30 w-[56px] h-[56px] rounded-full bg-nexa-fab hover:bg-nexa-fabHover active:scale-95 text-white flex items-center justify-center shadow-[0_6px_18px_rgba(0,0,0,0.65)] transition-transform duration-150 cursor-pointer"
+            >
+                <svg class="w-[22px] h-[22px] fill-current ml-0.5" viewBox="0 0 24 24">
+                    <path d="M8 5v14l11-7z"/>
+                </svg>
+            </button>
+
+            <!-- SELECTION ACTION BAR (Right above the footer) -->
+            <div id="selection-action-bar" class="hidden shrink-0 h-[54px] bg-nexa-actionbar border-t border-[#262D3B] px-2 grid grid-cols-6 items-center z-30 transition-all duration-150">
+                <button id="action-select-all" onclick="toggleSelectAll()" aria-label="Select All" title="Select All" class="h-full flex items-center justify-center text-[#DCE1E8] hover:text-white active:scale-90 transition-all">
+                    <svg id="select-all-icon" class="w-[21px] h-[21px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                        <polyline points="20 6 9 17 4 12"/>
+                    </svg>
+                </button>
+
+                <button onclick="openDestinationPicker('copy')" aria-label="Copy" title="Copy" class="h-full flex items-center justify-center text-[#DCE1E8] hover:text-white active:scale-90 transition-all">
+                    <svg class="w-[20px] h-[20px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                        <rect x="8" y="4" width="11" height="14" rx="2"/>
+                        <path d="M16 18v2a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h2"/>
+                    </svg>
+                </button>
+
+                <button onclick="openDestinationPicker('move')" aria-label="Move" title="Move" class="h-full flex items-center justify-center text-[#DCE1E8] hover:text-white active:scale-90 transition-all">
+                    <svg class="w-[21px] h-[21px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                        <polyline points="5 9 2 12 5 15"/>
+                        <polyline points="9 5 12 2 15 5"/>
+                        <polyline points="15 19 12 22 9 19"/>
+                        <polyline points="19 9 22 12 19 15"/>
+                        <line x1="2" y1="12" x2="22" y2="12"/>
+                        <line x1="12" y1="2" x2="12" y2="22"/>
+                    </svg>
+                </button>
+
+                <button onclick="actionRename()" aria-label="Rename" title="Rename" class="h-full flex items-center justify-center text-[#DCE1E8] hover:text-white active:scale-90 transition-all">
+                    <svg class="w-[19px] h-[19px] fill-current" viewBox="0 0 24 24">
+                        <path d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04a1 1 0 0 0 0-1.41l-2.34-2.34a1 1 0 0 0-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"/>
+                    </svg>
+                </button>
+
+                <button onclick="promptVaultConfirm()" aria-label="Move to Vault" title="Move to Private Vault" class="h-full flex items-center justify-center text-[#DCE1E8] hover:text-white active:scale-90 transition-all">
+                    <svg class="w-[20px] h-[20px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                        <rect x="4" y="11" width="16" height="10" rx="2"/>
+                        <path d="M8 11V7a4 4 0 0 1 8 0v4"/>
+                    </svg>
+                </button>
+
+                <button onclick="promptDeleteConfirm()" aria-label="Delete" title="Delete" class="h-full flex items-center justify-center text-[#DCE1E8] hover:text-[#F87171] active:scale-90 transition-all">
+                    <svg class="w-[20px] h-[20px] fill-current" viewBox="0 0 24 24">
+                        <path d="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z"/>
+                    </svg>
+                </button>
+            </div>
+
+        </div>
+
+        <!-- Solid Matte Bottom Navigation Bar -->
+        <nav class="shrink-0 safe-nav-footer bg-nexa-surface border-t border-[#1D222B] flex items-center justify-around px-4 z-20">
+            <button onclick="switchBottomTab('video')" id="nav-btn-video" class="flex-1 flex flex-col items-center justify-center gap-1 py-0.5 cursor-pointer">
+                <div id="nav-pill-video" class="w-16 h-7 rounded-full bg-nexa-pillActive flex items-center justify-center transition-all">
+                    <svg id="nav-play-icon" class="w-[18px] h-[18px] transition-opacity" viewBox="0 0 100 100" fill="none">
+                        <defs>
+                            <linearGradient id="nexaPlayBody" x1="15%" y1="15%" x2="80%" y2="85%">
+                                <stop offset="0%" stop-color="#398BFF"/>
+                                <stop offset="55%" stop-color="#1A6BFF"/>
+                                <stop offset="100%" stop-color="#0B42C4"/>
+                            </linearGradient>
+                            <linearGradient id="nexaPlayRibbon" x1="12%" y1="10%" x2="90%" y2="75%">
+                                <stop offset="0%" stop-color="#CFEFFF"/>
+                                <stop offset="35%" stop-color="#6CC4FF"/>
+                                <stop offset="75%" stop-color="#398BFF"/>
+                                <stop offset="100%" stop-color="#1E78FF"/>
+                            </linearGradient>
+                        </defs>
+                        <path d="M18 16 C18 9 25 5 31 9 L85 43 C91 47 91 53 85 57 L31 91 C25 95 18 91 18 84 Z" fill="url(#nexaPlayBody)"/>
+                        <path d="M18 17 C18 9 25 5 32 9 L85 43 C91 47 91 53 85 57 L32 91 C27 94 21 92 19 88 C33 83 58 64 58 50 C58 37 32 29 19 21 C18 19.5 18 18 18 17 Z" fill="url(#nexaPlayRibbon)"/>
+                    </svg>
+                </div>
+                <span id="nav-label-video" class="text-[11.5px] font-bold text-white tracking-wide">Video</span>
+            </button>
+
+            <button onclick="switchBottomTab('settings')" id="nav-btn-settings" class="flex-1 flex flex-col items-center justify-center gap-1 py-0.5 cursor-pointer">
+                <div id="nav-pill-settings" class="w-16 h-7 rounded-full bg-transparent flex items-center justify-center text-nexa-textMuted transition-colors">
+                    <svg class="w-[19px] h-[19px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                        <circle cx="12" cy="12" r="3"/>
+                        <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/>
+                    </svg>
+                </div>
+                <span id="nav-label-settings" class="text-[11.5px] font-medium text-nexa-textMuted tracking-wide">Settings</span>
+            </button>
+        </nav>
+
+        <!-- SORT BY BOTTOM SHEET -->
+        <div id="sort-sheet-backdrop" onclick="closeSortSheet()" class="hidden absolute inset-0 z-50 bg-black/60 flex items-end justify-center transition-opacity duration-200 opacity-0">
+            <div id="sort-sheet-card" onclick="event.stopPropagation()" class="w-full bg-[#181D26] rounded-t-[24px] border-t border-[#262E3D] shadow-[0_-16px_45px_rgba(0,0,0,0.85)] transition-transform duration-250 ease-out translate-y-full will-change-transform">
+                <div id="sort-sheet-handle" class="pt-3 pb-2 flex justify-center cursor-grab active:cursor-grabbing touch-none">
+                    <div class="w-9 h-[4px] rounded-full bg-[#4E5766]"></div>
+                </div>
+
+                <h3 class="px-6 pt-1 pb-2 text-[17px] font-medium text-[#8E949E] leading-tight">
+                    Sort by
+                </h3>
+
+                <div id="sort-criteria-list" class="px-3 pb-1 space-y-0.5"></div>
+
+                <div class="border-t border-[#262E3D] mx-5 my-2"></div>
+
+                <div id="sort-order-list" class="px-3 pb-2 space-y-0.5"></div>
+
+                <div class="border-t border-[#242B38] bg-[#151920] px-5 safe-sheet-footer flex justify-end">
+                    <button onclick="applySortAndClose()" class="bg-nexa-fab hover:bg-nexa-fabHover active:scale-[0.97] text-white text-[14px] font-semibold px-6 py-2 rounded-full shadow-md transition-all">
+                        Done
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <!-- DESTINATION PICKER OVERLAY -->
+        <div id="destination-picker-view" class="hidden absolute inset-0 z-40 bg-nexa-bg flex flex-col overflow-hidden">
+            <header class="shrink-0 safe-header-top px-4 pb-2.5 border-b border-[#1D222B] flex items-center justify-between bg-nexa-bg">
+                <div class="flex items-center gap-3 min-w-0">
+                    <button onclick="pickerGoBack()" aria-label="Back" class="p-1.5 -ml-1.5 rounded-full text-[#E8EAED] hover:bg-nexa-hover active:bg-nexa-pill transition-colors shrink-0">
+                        <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+                            <line x1="19" y1="12" x2="5" y2="12"/>
+                            <polyline points="12 19 5 12 12 5"/>
+                        </svg>
+                    </button>
+                    <div class="min-w-0">
+                        <h2 id="picker-title" class="text-[18px] font-semibold text-white leading-tight truncate">Move to...</h2>
+                        <p id="picker-breadcrumb" class="text-[12px] text-nexa-textMuted truncate mt-0.5">All folders</p>
+                    </div>
+                </div>
+                <button onclick="closeDestinationPicker()" aria-label="Close" class="p-1.5 -mr-1.5 rounded-full text-nexa-textMuted hover:text-white hover:bg-nexa-hover transition-colors shrink-0">
+                    <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <line x1="18" y1="6" x2="6" y2="18"/>
+                        <line x1="6" y1="6" x2="18" y2="18"/>
+                    </svg>
+                </button>
+            </header>
+
+            <div id="picker-folder-list" class="flex-1 overflow-y-auto custom-scroll py-1"></div>
+
+            <!-- Action Bar Row (Compact MOVE HERE / COPY HERE matching CREATE font & size, with crisp bottom separator line) -->
+            <div class="shrink-0 h-[52px] bg-nexa-actionbar border-t border-b border-[#262D3B] px-5 flex items-center justify-between">
+                <button onclick="openCreateFolderModal()" class="flex items-center gap-2 px-2.5 py-1.5 rounded-md text-[#DCE1E8] hover:text-white hover:bg-white/[0.06] active:scale-95 transition-all">
+                    <svg class="w-[19px] h-[19px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/>
+                        <line x1="12" y1="11" x2="12" y2="17"/>
+                        <line x1="9" y1="14" x2="15" y2="14"/>
+                    </svg>
+                    <span class="text-[12px] font-semibold tracking-wider uppercase leading-none">CREATE</span>
+                </button>
+
+                <button id="picker-confirm-btn" onclick="executePickerAction()" class="bg-nexa-fab hover:bg-nexa-fabHover active:scale-[0.97] text-white text-[12px] font-semibold tracking-wider uppercase leading-none px-3.5 py-2 rounded-md shadow-sm transition-all">
+                    MOVE HERE
+                </button>
+            </div>
+
+            <!-- Safe-Area Spacer Below the Separator Line (Keeps bar separated from Android system navigation bar) -->
+            <div class="shrink-0 safe-picker-spacer bg-nexa-surface"></div>
+        </div>
+
+        <!-- CONFIRMATION MODAL (Used for Delete & Move to Vault) -->
+        <div id="confirm-modal" class="hidden absolute inset-0 z-50 bg-black/75 flex items-center justify-center px-6" onclick="closeConfirmModal()">
+            <div class="w-full bg-nexa-surface border border-[#28303F] rounded-2xl p-5 shadow-2xl" onclick="event.stopPropagation()">
+                <h3 id="confirm-title" class="text-[16px] font-semibold text-white mb-1.5">Delete?</h3>
+                <p id="confirm-desc" class="text-[13px] text-nexa-textMuted leading-relaxed mb-5">Are you sure?</p>
+                <div class="flex items-center justify-end gap-2.5">
+                    <button onclick="closeConfirmModal()" class="px-4 py-2 rounded-full text-sm font-medium bg-nexa-pill hover:bg-[#262D39] text-nexa-textMain transition-colors">Cancel</button>
+                    <button id="confirm-action-btn" onclick="executeConfirmedAction()" class="px-5 py-2 rounded-full text-sm font-semibold bg-nexa-badge hover:opacity-90 text-white transition-all">Delete</button>
+                </div>
+            </div>
+        </div>
+
+        <!-- CREATE NEW FOLDER MODAL -->
+        <div id="create-folder-modal" class="hidden absolute inset-0 z-50 bg-black/75 flex items-center justify-center px-6">
+            <div class="w-full bg-nexa-surface border border-[#28303F] rounded-2xl p-5 shadow-2xl">
+                <h3 class="text-[16px] font-semibold text-white mb-3">Create new folder</h3>
+                <input id="create-folder-input" type="text" placeholder="Folder name" class="w-full bg-nexa-bg text-sm text-white placeholder-nexa-textMuted px-3.5 py-2.5 rounded-xl border border-[#2C3545] focus:outline-none focus:border-nexa-blue mb-4" />
+                <div class="flex items-center justify-end gap-2">
+                    <button onclick="closeCreateFolderModal()" class="px-4 py-2 rounded-full text-sm font-medium text-nexa-textMuted hover:text-white hover:bg-nexa-pill transition-colors">Cancel</button>
+                    <button onclick="confirmCreateFolder()" class="px-5 py-2 rounded-full text-sm font-semibold bg-nexa-fab hover:bg-nexa-fabHover text-white transition-colors">Create</button>
+                </div>
+            </div>
+        </div>
+
+        <!-- INFO / PROPERTIES MODAL -->
+        <div id="info-modal" class="hidden absolute inset-0 z-50 bg-black/75 flex items-center justify-center px-6" onclick="closeInfoModal()">
+            <div class="w-full bg-nexa-surface border border-[#28303F] rounded-2xl p-5 shadow-2xl" onclick="event.stopPropagation()">
+                <div class="flex items-center justify-between mb-3.5">
+                    <h3 class="text-[16px] font-semibold text-white">Details</h3>
+                    <button onclick="closeInfoModal()" class="p-1 text-nexa-textMuted hover:text-white">
+                        <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                            <line x1="18" y1="6" x2="6" y2="18"/>
+                            <line x1="6" y1="6" x2="18" y2="18"/>
+                        </svg>
+                    </button>
+                </div>
+                <div id="info-modal-body" class="space-y-2.5 text-[13.5px] text-nexa-textMain"></div>
+                <div class="mt-5 flex justify-end">
+                    <button onclick="closeInfoModal()" class="px-5 py-2 rounded-full text-sm font-semibold bg-nexa-pill hover:bg-[#262D39] text-white transition-colors">OK</button>
+                </div>
+            </div>
+        </div>
+
+        <!-- PLAY ALL QUEUE / PLAYER OVERLAY -->
+        <div id="play-all-modal" class="hidden absolute inset-0 z-50 bg-black/85 flex flex-col justify-end" onclick="closePlayAllModal()">
+            <div class="bg-nexa-surface border-t border-[#252C38] rounded-t-2xl p-5 pb-[calc(env(safe-area-inset-bottom,0px)+34px)] max-h-[70%] flex flex-col" onclick="event.stopPropagation()">
+                <div class="flex items-center justify-between mb-3 shrink-0">
+                    <div class="flex items-center gap-2">
+                        <span class="w-2.5 h-2.5 rounded-full bg-nexa-blue animate-pulse"></span>
+                        <span id="play-all-header" class="text-xs font-semibold uppercase tracking-wider text-nexa-blue">Now Playing Queue</span>
+                    </div>
+                    <button onclick="closePlayAllModal()" class="p-1 text-nexa-textMuted hover:text-white">
+                        <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                            <line x1="18" y1="6" x2="6" y2="18"/>
+                            <line x1="6" y1="6" x2="18" y2="18"/>
+                        </svg>
+                    </button>
+                </div>
+                <div id="play-all-list" class="flex-1 overflow-y-auto custom-scroll space-y-2 pr-1"></div>
+            </div>
+        </div>
+
+        <!-- Solid Matte Resume Playback Modal -->
+        <div id="resume-modal" class="hidden absolute inset-0 z-40 bg-black/75 flex flex-col justify-end">
+            <div class="bg-nexa-surface border-t border-[#252C38] rounded-t-2xl p-5 pb-[calc(env(safe-area-inset-bottom,0px)+34px)]">
+                <div class="flex items-center justify-between mb-3">
+                    <span class="text-xs font-semibold uppercase tracking-wider text-nexa-blue">Resume Playback</span>
+                    <button onclick="closeResumeSheet()" class="p-1 text-nexa-textMuted hover:text-white">
+                        <i data-lucide="x" class="w-4 h-4"></i>
+                    </button>
+                </div>
+
+                <div class="flex items-center gap-3.5 mb-5">
+                    <div class="w-20 h-12 rounded-lg bg-nexa-bg border border-[#252C38] flex items-center justify-center shrink-0 relative overflow-hidden">
+                        <i data-lucide="film" class="w-5 h-5 text-nexa-blue"></i>
+                        <div class="absolute bottom-0 left-0 right-0 h-1 bg-[#252C38]">
+                            <div class="h-full bg-nexa-blue w-[68%]"></div>
+                        </div>
+                    </div>
+                    <div class="min-w-0 flex-1">
+                        <h3 class="text-sm font-semibold text-white truncate">Blade.Runner.2099.S01E01.1080p.mkv</h3>
+                        <p class="text-xs text-nexa-textMuted mt-0.5">Blade.Runner.2099.S0... • 34:18 / 50:12</p>
+                    </div>
+                </div>
+
+                <div class="flex items-center gap-2.5">
+                    <button onclick="playResumedVideo()" class="flex-1 py-2.5 rounded-full bg-nexa-fab hover:bg-nexa-fabHover text-white font-semibold text-sm flex items-center justify-center gap-2 transition-colors">
+                        <svg class="w-4 h-4 fill-current" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
+                        <span>Resume Now</span>
+                    </button>
+                    <button onclick="closeResumeSheet()" class="px-4 py-2.5 rounded-full bg-nexa-pill hover:bg-[#262D39] text-nexa-textMain text-sm font-medium transition-colors">
+                        Cancel
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <!-- Rename Dialog Modal -->
+        <div id="rename-modal" class="hidden absolute inset-0 z-50 bg-black/75 flex items-center justify-center px-6">
+            <div class="w-full bg-nexa-surface border border-[#28303F] rounded-2xl p-5 shadow-2xl">
+                <h3 class="text-[16px] font-semibold text-white mb-3">Rename</h3>
+                <input id="rename-input" type="text" class="w-full bg-nexa-bg text-sm text-white px-3.5 py-2.5 rounded-xl border border-[#2C3545] focus:outline-none focus:border-nexa-blue mb-4" />
+                <div class="flex items-center justify-end gap-2">
+                    <button onclick="closeRenameModal()" class="px-4 py-2 rounded-full text-sm font-medium text-nexa-textMuted hover:text-white hover:bg-nexa-pill transition-colors">Cancel</button>
+                    <button onclick="confirmRename()" class="px-5 py-2 rounded-full text-sm font-semibold bg-nexa-fab hover:bg-nexa-fabHover text-white transition-colors">Save</button>
+                </div>
+            </div>
+        </div>
+
+        <!-- Subtle Solid Toast Notification -->
+        <div id="toast" class="pointer-events-none opacity-0 transition-opacity duration-200 absolute bottom-28 left-1/2 -translate-x-1/2 z-50 bg-[#232934] border border-[#2F3746] text-white text-xs font-medium px-4 py-2 rounded-full shadow-lg whitespace-nowrap">
+            Message
+        </div>
+
+    </div>
+
+    <script>
+        let nextIdCounter = 1000;
+
+        function makeVideos(prefix, count) {
+            const list = [];
+            const showCount = Math.min(count, 6);
+            for (let i = 1; i <= showCount; i++) {
+                const mins = 12 + i * 3;
+                const secs = (i * 17) % 60;
+                const sizeMb = Math.round((0.4 + i * 0.25) * 1024);
+                list.push({
+                    id: nextIdCounter++,
+                    title: `${prefix}_Video_${String(i).padStart(2, '0')}.mp4`,
+                    duration: `${mins}:${String(secs).padStart(2, '0')}`,
+                    durationSec: mins * 60 + secs,
+                    size: `${(0.4 + i * 0.25).toFixed(1)} GB`,
+                    sizeMb,
+                    dateTs: Date.now() - i * 86400000,
+                    progress: i === 1 ? 45 : 0
+                });
+            }
+            return list;
+        }
+
+        function parseDateStr(str) {
+            const [m, d, y] = str.split('/').map(Number);
+            return new Date(2000 + y, m - 1, d).getTime();
+        }
+
+        let folders = [
+            { id: 1, name: 'Seal', videoCount: 16, sizeMb: 4200, badge: 3, date: '12/6/26', isBlue: true, subfolders: [], videos: makeVideos('Seal', 16) },
+            { id: 2, name: 'Videos', videoCount: 881, sizeMb: 28400, badge: 17, date: '12/6/26', isBlue: true, subfolders: [], videos: makeVideos('Videos', 10) },
+            { id: 3, name: 'MY', videoCount: 5, sizeMb: 1200, badge: 4, date: '12/4/26', isBlue: true, subfolders: [], videos: makeVideos('MY', 5) },
+            {
+                id: 4, name: 'Blade.Runner.2099.S...', videoCount: 3, sizeMb: 4200, badge: null, date: '11/25/26', isBlue: false, subfolders: [],
+                videos: [
+                    { id: 101, title: 'Blade.Runner.2099.S01E01.1080p.mkv', duration: '50:12', durationSec: 3012, size: '1.4 GB', sizeMb: 1433, dateTs: parseDateStr('11/25/26'), progress: 68 },
+                    { id: 102, title: 'Blade.Runner.2099.S01E02.1080p.mkv', duration: '48:45', durationSec: 2925, size: '1.3 GB', sizeMb: 1331, dateTs: parseDateStr('11/24/26'), progress: 0 },
+                    { id: 103, title: 'Blade.Runner.2099.S01E03.1080p.mkv', duration: '52:10', durationSec: 3130, size: '1.5 GB', sizeMb: 1536, dateTs: parseDateStr('11/23/26'), progress: 0 }
+                ]
+            },
+            { id: 5, name: 'ScreenRecord', videoCount: 18, sizeMb: 2900, badge: 5, date: '12/4/26', isBlue: true, subfolders: [], videos: makeVideos('ScreenRecord', 18) },
+            { id: 6, name: 'WhatsApp Video', videoCount: 8, sizeMb: 640, badge: 4, date: '12/3/26', isBlue: true, subfolders: [], videos: makeVideos('WhatsApp', 8) },
+            { id: 7, name: 'Flow', videoCount: 3, sizeMb: 480, badge: 1, date: '12/2/26', isBlue: true, subfolders: [], videos: makeVideos('Flow', 3) },
+            { id: 8, name: 'Downloads', videoCount: 24, sizeMb: 6800, badge: null, date: '11/29/26', isBlue: false, subfolders: [], videos: makeVideos('Downloads', 24) },
+            { id: 9, name: 'Camera', videoCount: 64, sizeMb: 9400, badge: 2, date: '11/28/26', isBlue: true, subfolders: [], videos: makeVideos('Camera', 64) },
+            { id: 10, name: 'Telegram', videoCount: 19, sizeMb: 3100, badge: null, date: '11/26/26', isBlue: false, subfolders: [], videos: makeVideos('Telegram', 19) },
+            { id: 11, name: 'Movies', videoCount: 11, sizeMb: 14500, badge: null, date: '11/22/26', isBlue: false, subfolders: [], videos: makeVideos('Movies', 11) },
+            { id: 12, name: 'Documentaries', videoCount: 7, sizeMb: 5200, badge: null, date: '11/20/26', isBlue: false, subfolders: [], videos: makeVideos('Docs', 7) },
+            { id: 13, name: 'Tutorials', videoCount: 32, sizeMb: 4100, badge: 1, date: '11/19/26', isBlue: true, subfolders: [], videos: makeVideos('Tutorial', 32) },
+            { id: 14, name: 'Music Videos', videoCount: 45, sizeMb: 2300, badge: null, date: '11/18/26', isBlue: false, subfolders: [], videos: makeVideos('Music', 45) },
+            { id: 15, name: 'Instagram', videoCount: 12, sizeMb: 380, badge: null, date: '11/15/26', isBlue: false, subfolders: [], videos: makeVideos('Insta', 12) },
+            { id: 16, name: 'Snaptube', videoCount: 9, sizeMb: 920, badge: null, date: '11/14/26', isBlue: false, subfolders: [], videos: makeVideos('Snaptube', 9) },
+            { id: 17, name: 'Anime', videoCount: 28, sizeMb: 11200, badge: 3, date: '11/12/26', isBlue: true, subfolders: [], videos: makeVideos('Anime', 28) },
+            { id: 18, name: 'Travel Vlogs', videoCount: 6, sizeMb: 2600, badge: null, date: '11/10/26', isBlue: false, subfolders: [], videos: makeVideos('Travel', 6) },
+            { id: 19, name: 'Podcasts', videoCount: 15, sizeMb: 1800, badge: null, date: '11/08/26', isBlue: false, subfolders: [], videos: makeVideos('Podcast', 15) },
+            { id: 20, name: 'Clips', videoCount: 21, sizeMb: 750, badge: null, date: '11/05/26', isBlue: false, subfolders: [], videos: makeVideos('Clips', 21) },
+            { id: 21, name: 'Archive', videoCount: 14, sizeMb: 3400, badge: null, date: '11/02/26', isBlue: false, subfolders: [], videos: makeVideos('Archive', 14) },
+            { id: 22, name: 'Edit Exports', videoCount: 10, sizeMb: 5800, badge: null, date: '10/29/26', isBlue: false, subfolders: [], videos: makeVideos('Export', 10) },
+            { id: 23, name: 'Backup', videoCount: 4, sizeMb: 1950, badge: null, date: '10/25/26', isBlue: false, subfolders: [], videos: makeVideos('Backup', 4) }
+        ];
+
+        let collapsedPx = 0;
+        let folderStack = [];
+
+        // Sort State
+        let activeSortBy = null;
+        let activeSortOrder = 'first';
+        let draftSortBy = 'name';
+        let draftSortOrder = 'first';
+
+        const SORT_CRITERIA = [
+            { id: 'name', label: 'Name', orders: ['A to Z', 'Z to A'] },
+            { id: 'date', label: 'Date', orders: ['New to old', 'Old to new'] },
+            { id: 'length', label: 'Length', orders: ['Long to short', 'Short to long'] },
+            { id: 'size', label: 'Size', orders: ['Large to small', 'Small to large'] }
+        ];
+
+        // Selection State
+        let selectionMode = false;
+        let selectedIds = new Set();
+        let longPressTimer = null;
+        let longPressTriggered = false;
+
+        // Destination Picker State
+        let pickerMode = 'move';
+        let pickerPath = [];
+
+        // Confirmation Modal State
+        let pendingConfirmAction = null;
+
+        function getCurrentFolder() {
+            return folderStack.length > 0 ? folderStack[folderStack.length - 1] : null;
+        }
+
+        function getCurrentFoldersList() {
+            const cur = getCurrentFolder();
+            return cur ? cur.subfolders : folders;
+        }
+
+        function getActiveListEl() {
+            return folderStack.length === 0
+                ? document.getElementById('folder-list-container')
+                : document.getElementById('folder-videos-container');
+        }
+
+        function setCollapsedPx(px) {
+            const headerEl = document.getElementById('collapsible-header');
+            const maxCollapse = headerEl.offsetHeight || 88;
+            collapsedPx = Math.max(0, Math.min(maxCollapse, px));
+            headerEl.style.marginTop = `-${collapsedPx}px`;
+        }
+
+        function applyScrollDelta(deltaY) {
+            const headerEl = document.getElementById('collapsible-header');
+            const listEl = getActiveListEl();
+            const maxCollapse = headerEl.offsetHeight || 88;
+
+            if (deltaY > 0) {
+                if (collapsedPx < maxCollapse) {
+                    const consume = Math.min(deltaY, maxCollapse - collapsedPx);
+                    setCollapsedPx(collapsedPx + consume);
+                    const leftover = deltaY - consume;
+                    if (leftover > 0) listEl.scrollTop += leftover;
+                } else {
+                    listEl.scrollTop += deltaY;
+                }
+            } else if (deltaY < 0) {
+                if (collapsedPx > 0) {
+                    const consume = Math.min(-deltaY, collapsedPx);
+                    setCollapsedPx(collapsedPx - consume);
+                    const leftover = -deltaY - consume;
+                    if (leftover > 0) listEl.scrollTop -= leftover;
+                } else {
+                    listEl.scrollTop += deltaY;
+                }
+            }
+        }
+
+        function setupCoordinatedScroll() {
+            const tabVideo = document.getElementById('tab-video-content');
+            const pillsRow = document.getElementById('quick-pills-row');
+
+            tabVideo.addEventListener('wheel', (e) => {
+                if (e.target.closest('#quick-pills-row') && Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
+                e.preventDefault();
+                applyScrollDelta(e.deltaY);
+            }, { passive: false });
+
+            let touchStartY = 0;
+            let touchStartX = 0;
+            let lastTouchY = 0;
+            let isHorizontalSwipe = false;
+
+            tabVideo.addEventListener('touchstart', (e) => {
+                touchStartY = e.touches[0].clientY;
+                touchStartX = e.touches[0].clientX;
+                lastTouchY = touchStartY;
+                isHorizontalSwipe = false;
+            }, { passive: true });
+
+            tabVideo.addEventListener('touchmove', (e) => {
+                const curY = e.touches[0].clientY;
+                const curX = e.touches[0].clientX;
+
+                if (Math.abs(curY - touchStartY) > 8 || Math.abs(curX - touchStartX) > 8) {
+                    clearTimeout(longPressTimer);
+                }
+
+                if (!isHorizontalSwipe && pillsRow.contains(e.target)) {
+                    if (Math.abs(curX - touchStartX) > Math.abs(curY - touchStartY)) {
+                        isHorizontalSwipe = true;
+                        return;
+                    }
+                }
+                if (isHorizontalSwipe) return;
+
+                const deltaY = lastTouchY - curY;
+                lastTouchY = curY;
+                e.preventDefault();
+                applyScrollDelta(deltaY);
+            }, { passive: false });
+        }
+
+        // ---- SORT BY BOTTOM SHEET ----
+        function renderSortOptions() {
+            const criteriaEl = document.getElementById('sort-criteria-list');
+            const orderEl = document.getElementById('sort-order-list');
+
+            criteriaEl.innerHTML = SORT_CRITERIA.map(c => {
+                const selected = draftSortBy === c.id;
+                return `
+                <button onclick="selectDraftSortBy('${c.id}')" class="w-full flex items-center gap-4 px-3 py-2.5 rounded-xl hover:bg-white/[0.04] active:bg-white/[0.08] transition-colors text-left">
+                    <span class="w-[20px] h-[20px] rounded-full border-2 ${selected ? 'border-nexa-blue' : 'border-[#8E949E]'} flex items-center justify-center shrink-0 transition-colors">
+                        ${selected ? `<span class="w-[10px] h-[10px] rounded-full bg-nexa-blue"></span>` : ''}
+                    </span>
+                    <span class="text-[15.5px] font-normal ${selected ? 'text-white' : 'text-[#E4E7EC]'} leading-none">${c.label}</span>
+                </button>`;
+            }).join('');
+
+            const activeCrit = SORT_CRITERIA.find(c => c.id === draftSortBy) || SORT_CRITERIA[0];
+            orderEl.innerHTML = activeCrit.orders.map((ordLabel, idx) => {
+                const ordKey = idx === 0 ? 'first' : 'second';
+                const selected = draftSortOrder === ordKey;
+                return `
+                <button onclick="selectDraftSortOrder('${ordKey}')" class="w-full flex items-center gap-4 px-3 py-2.5 rounded-xl hover:bg-white/[0.04] active:bg-white/[0.08] transition-colors text-left">
+                    <span class="w-[20px] h-[20px] rounded-full border-2 ${selected ? 'border-nexa-blue' : 'border-[#8E949E]'} flex items-center justify-center shrink-0 transition-colors">
+                        ${selected ? `<span class="w-[10px] h-[10px] rounded-full bg-nexa-blue"></span>` : ''}
+                    </span>
+                    <span class="text-[15.5px] font-normal ${selected ? 'text-white' : 'text-[#E4E7EC]'} leading-none">${ordLabel}</span>
+                </button>`;
+            }).join('');
+        }
+
+        function selectDraftSortBy(id) {
+            draftSortBy = id;
+            draftSortOrder = 'first';
+            renderSortOptions();
+        }
+
+        function selectDraftSortOrder(ordKey) {
+            draftSortOrder = ordKey;
+            renderSortOptions();
+        }
+
+        function openSortSheet() {
+            draftSortBy = activeSortBy || 'name';
+            draftSortOrder = activeSortOrder || 'first';
+            renderSortOptions();
+
+            const backdrop = document.getElementById('sort-sheet-backdrop');
+            const card = document.getElementById('sort-sheet-card');
+            card.style.transform = '';
+            backdrop.classList.remove('hidden');
+
+            requestAnimationFrame(() => {
+                backdrop.classList.remove('opacity-0');
+                backdrop.classList.add('opacity-100');
+                card.classList.remove('translate-y-full');
+                card.classList.add('translate-y-0');
+            });
+        }
+
+        function closeSortSheet() {
+            const backdrop = document.getElementById('sort-sheet-backdrop');
+            const card = document.getElementById('sort-sheet-card');
+            card.style.transition = '';
+            card.style.transform = '';
+            backdrop.classList.remove('opacity-100');
+            backdrop.classList.add('opacity-0');
+            card.classList.remove('translate-y-0');
+            card.classList.add('translate-y-full');
+            setTimeout(() => {
+                backdrop.classList.add('hidden');
+            }, 240);
+        }
+
+        function applySortAndClose() {
+            activeSortBy = draftSortBy;
+            activeSortOrder = draftSortOrder;
+            closeSortSheet();
+            renderCurrentView();
+
+            const crit = SORT_CRITERIA.find(c => c.id === activeSortBy);
+            const ordLabel = crit.orders[activeSortOrder === 'first' ? 0 : 1];
+            showToast(`Sorted by ${crit.label} (${ordLabel})`);
+        }
+
+        function setupSortSheetSwipe() {
+            const card = document.getElementById('sort-sheet-card');
+            let dragging = false;
+            let startY = 0;
+            let currentDy = 0;
+
+            function onMove(y) {
+                if (!dragging) return;
+                const dy = Math.max(0, y - startY);
+                currentDy = dy;
+                card.style.transform = `translateY(${dy}px)`;
+            }
+
+            function onEnd() {
+                if (!dragging) return;
+                dragging = false;
+                card.style.transition = '';
+                if (currentDy > 90) {
+                    closeSortSheet();
+                } else {
+                    card.style.transform = '';
+                }
+            }
+
+            card.addEventListener('touchstart', (e) => {
+                if (e.touches.length === 1) {
+                    dragging = true;
+                    startY = e.touches[0].clientY;
+                    currentDy = 0;
+                    card.style.transition = 'none';
+                }
+            }, { passive: true });
+
+            card.addEventListener('touchmove', (e) => {
+                if (!dragging || e.touches.length !== 1) return;
+                const dy = e.touches[0].clientY - startY;
+                if (dy > 6) {
+                    currentDy = dy;
+                    card.style.transform = `translateY(${dy}px)`;
+                }
+            }, { passive: true });
+
+            card.addEventListener('touchend', onEnd);
+            card.addEventListener('touchcancel', onEnd);
+
+            const handle = document.getElementById('sort-sheet-handle');
+            handle.addEventListener('mousedown', (e) => {
+                dragging = true;
+                startY = e.clientY;
+                currentDy = 0;
+                card.style.transition = 'none';
+            });
+            window.addEventListener('mousemove', (e) => {
+                if (dragging) onMove(e.clientY);
+            });
+            window.addEventListener('mouseup', onEnd);
+        }
+
+        function sortFoldersList(list) {
+            if (!activeSortBy) return list;
+            const arr = [...list];
+            const isFirst = activeSortOrder === 'first';
+
+            arr.sort((a, b) => {
+                if (activeSortBy === 'name') {
+                    const cmp = a.name.localeCompare(b.name, undefined, { sensitivity: 'base' });
+                    return isFirst ? cmp : -cmp;
+                }
+                if (activeSortBy === 'date') {
+                    const da = parseDateStr(a.date);
+                    const db = parseDateStr(b.date);
+                    return isFirst ? db - da : da - db;
+                }
+                if (activeSortBy === 'length') {
+                    return isFirst ? b.videoCount - a.videoCount : a.videoCount - b.videoCount;
+                }
+                if (activeSortBy === 'size') {
+                    return isFirst ? (b.sizeMb || 0) - (a.sizeMb || 0) : (a.sizeMb || 0) - (b.sizeMb || 0);
+                }
+                return 0;
+            });
+            return arr;
+        }
+
+        function sortVideosList(list) {
+            if (!activeSortBy) return list;
+            const arr = [...list];
+            const isFirst = activeSortOrder === 'first';
+
+            arr.sort((a, b) => {
+                if (activeSortBy === 'name') {
+                    const cmp = a.title.localeCompare(b.title, undefined, { sensitivity: 'base' });
+                    return isFirst ? cmp : -cmp;
+                }
+                if (activeSortBy === 'date') {
+                    return isFirst ? (b.dateTs || 0) - (a.dateTs || 0) : (a.dateTs || 0) - (b.dateTs || 0);
+                }
+                if (activeSortBy === 'length') {
+                    return isFirst ? (b.durationSec || 0) - (a.durationSec || 0) : (a.durationSec || 0) - (b.durationSec || 0);
+                }
+                if (activeSortBy === 'size') {
+                    return isFirst ? (b.sizeMb || 0) - (a.sizeMb || 0) : (a.sizeMb || 0) - (b.sizeMb || 0);
+                }
+                return 0;
+            });
+            return arr;
+        }
+
+        // ---- LONG PRESS & SELECTION LOGIC ----
+        function startLongPress(id, e) {
+            if (e && e.button !== undefined && e.button !== 0) return;
+            longPressTriggered = false;
+            clearTimeout(longPressTimer);
+            longPressTimer = setTimeout(() => {
+                longPressTriggered = true;
+                enterSelectionMode(id);
+            }, 400);
+        }
+
+        function cancelLongPress() {
+            clearTimeout(longPressTimer);
+        }
+
+        function enterSelectionMode(initialId) {
+            selectionMode = true;
+            selectedIds.add(initialId);
+            updateSelectionUI();
+            renderCurrentView();
+        }
+
+        function exitSelectionMode() {
+            selectionMode = false;
+            selectedIds.clear();
+            updateSelectionUI();
+            renderCurrentView();
+        }
+
+        function toggleItemSelection(id) {
+            if (selectedIds.has(id)) {
+                selectedIds.delete(id);
+                if (selectedIds.size === 0) {
+                    exitSelectionMode();
+                    return;
+                }
+            } else {
+                selectedIds.add(id);
+            }
+            updateSelectionUI();
+            renderCurrentView();
+        }
+
+        function getSelectableIdsInCurrentView() {
+            if (folderStack.length === 0) {
+                return getFilteredFolders(folders).map(f => f.id);
+            }
+            const cur = getCurrentFolder();
+            return [
+                ...cur.subfolders.map(f => f.id),
+                ...cur.videos.map(v => v.id)
+            ];
+        }
+
+        function updateSelectionUI() {
+            const normalHeader = document.getElementById('normal-header');
+            const selectionHeader = document.getElementById('selection-header');
+            const actionBar = document.getElementById('selection-action-bar');
+            const fab = document.getElementById('circular-resume-btn');
+            const countText = document.getElementById('selection-count-text');
+            const selectAllIcon = document.getElementById('select-all-icon');
+
+            if (selectionMode) {
+                normalHeader.classList.add('hidden');
+                selectionHeader.classList.remove('hidden');
+                actionBar.classList.remove('hidden');
+                fab.classList.add('hidden');
+                countText.textContent = `${selectedIds.size} selected`;
+
+                const totalItems = getSelectableIdsInCurrentView().length;
+                if (selectedIds.size > 0 && selectedIds.size === totalItems) {
+                    selectAllIcon.classList.add('text-nexa-blue');
+                } else {
+                    selectAllIcon.classList.remove('text-nexa-blue');
+                }
+            } else {
+                normalHeader.classList.remove('hidden');
+                selectionHeader.classList.add('hidden');
+                actionBar.classList.add('hidden');
+                if (!document.getElementById('tab-video-content').classList.contains('hidden')) {
+                    fab.classList.remove('hidden');
+                }
+            }
+        }
+
+        function renderCheckbox(isSelected) {
+            if (isSelected) {
+                return `
+                <div class="w-[20px] h-[20px] rounded-[5px] bg-nexa-blue border-2 border-nexa-blue flex items-center justify-center shrink-0 transition-all">
+                    <svg class="w-3.5 h-3.5 text-white" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round">
+                        <polyline points="20 6 9 17 4 12"/>
+                    </svg>
+                </div>`;
+            }
+            return `<div class="w-[20px] h-[20px] rounded-[5px] border-2 border-[#686D76] bg-transparent shrink-0 transition-all"></div>`;
+        }
+
+        function getFilteredFolders(list) {
+            const query = (document.getElementById('search-input')?.value || '').toLowerCase();
+            const filtered = list.filter(f => f.name.toLowerCase().includes(query));
+            return sortFoldersList(filtered);
+        }
+
+        function renderCurrentView() {
+            if (folderStack.length === 0) {
+                document.getElementById('folder-videos-container').classList.add('hidden');
+                document.getElementById('folder-list-container').classList.remove('hidden');
+                document.getElementById('filter-label').textContent = 'All folders';
+                renderFolders();
+            } else {
+                document.getElementById('folder-list-container').classList.add('hidden');
+                document.getElementById('folder-videos-container').classList.remove('hidden');
+                const pathText = ['All folders', ...folderStack.map(f => f.name)].join(' › ');
+                document.getElementById('filter-label').textContent = pathText;
+                renderFolderContents();
+            }
+        }
+
+        function getFolderVideoCountLabel(folder) {
+            const subCount = folder.subfolders ? folder.subfolders.length : 0;
+            const vidCount = folder.videoCount !== undefined ? folder.videoCount : (folder.videos ? folder.videos.length : 0);
+            if (subCount > 0 && vidCount > 0) return `${subCount} folders, ${vidCount} videos`;
+            if (subCount > 0) return `${subCount} folder${subCount > 1 ? 's' : ''}`;
+            return `${vidCount} video${vidCount === 1 ? '' : 's'}`;
+        }
+
+        function renderFolders() {
+            const container = document.getElementById('folder-list-container');
+            const filtered = getFilteredFolders(folders);
+
+            document.getElementById('folder-count-label').textContent = `${filtered.length} folders`;
+
+            if (filtered.length === 0) {
+                container.innerHTML = `<div class="py-16 text-center text-sm text-nexa-textMuted">No matching folders</div>`;
+                return;
+            }
+
+            container.innerHTML = filtered.map(folder => renderFolderRowHtml(folder)).join('');
+        }
+
+        function renderFolderRowHtml(folder) {
+            const isSelected = selectedIds.has(folder.id);
+            return `
+            <div 
+                onmousedown="startLongPress(${folder.id}, event)"
+                onmouseup="cancelLongPress()"
+                onmouseleave="cancelLongPress()"
+                ontouchstart="startLongPress(${folder.id}, event)"
+                ontouchend="cancelLongPress()"
+                onclick="handleRowClick('folder', ${folder.id})"
+                class="row-pressable flex items-center justify-between px-4 py-[13px] ${isSelected ? 'bg-[#18202E]' : 'hover:bg-nexa-hover'} active:bg-[#1A1F28] cursor-pointer transition-colors"
+            >
+                <div class="flex items-center gap-4 min-w-0 flex-1 pr-2">
+                    <div class="relative shrink-0 w-[46px] h-[38px] flex items-center justify-center">
+                        <svg class="w-[44px] h-[36px] text-nexa-folder fill-current" viewBox="0 0 24 24">
+                            <path d="M10.59 4.59C10.21 4.21 9.7 4 9.17 4H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2h-8l-1.41-1.41z"/>
+                        </svg>
+                        ${folder.badge ? `
+                            <span class="absolute -top-1 -right-1 min-w-[20px] h-[20px] px-1 rounded-full bg-nexa-badge text-white text-[11px] font-bold flex items-center justify-center shadow-sm">
+                                ${folder.badge}
+                            </span>
+                        ` : ''}
+                    </div>
+
+                    <div class="min-w-0 flex-1">
+                        <h3 class="text-[15.5px] font-normal leading-snug truncate ${folder.isBlue ? 'text-nexa-blue' : 'text-nexa-textMain'}">
+                            ${folder.name}
+                        </h3>
+                        <p class="text-[12.5px] text-nexa-textMuted mt-0.5">
+                            ${getFolderVideoCountLabel(folder)}
+                        </p>
+                    </div>
+                </div>
+
+                <div class="flex items-center gap-2.5 shrink-0">
+                    <span class="bg-nexa-pill text-nexa-textMuted text-[11px] font-medium px-2.5 py-[3px] rounded-full">
+                        ${folder.date}
+                    </span>
+                    ${selectionMode ? renderCheckbox(isSelected) : `
+                    <button onclick="event.stopPropagation(); showToast('Options: ${folder.name.replace(/'/g, "\\'")}')" aria-label="Folder menu" class="p-1.5 -mr-1.5 rounded-full text-nexa-textMuted hover:text-white hover:bg-nexa-pill transition-colors">
+                        <svg class="w-[17px] h-[17px] fill-current" viewBox="0 0 24 24">
+                            <circle cx="12" cy="5.5" r="1.75"/>
+                            <circle cx="12" cy="12" r="1.75"/>
+                            <circle cx="12" cy="18.5" r="1.75"/>
+                        </svg>
+                    </button>`}
+                </div>
+            </div>`;
+        }
+
+        function handleRowClick(type, id) {
+            if (longPressTriggered) {
+                longPressTriggered = false;
+                return;
+            }
+            if (selectionMode) {
+                toggleItemSelection(id);
+                return;
+            }
+            if (type === 'folder') {
+                const list = getCurrentFoldersList();
+                const found = list.find(f => f.id === id);
+                if (found) openFolder(found);
+            } else {
+                const cur = getCurrentFolder();
+                const vid = cur ? cur.videos.find(v => v.id === id) : null;
+                if (vid) showToast(`Playing ${vid.title}`);
+            }
+        }
+
+        function openFolder(folderObj) {
+            folderStack.push(folderObj);
+            const vidContainer = document.getElementById('folder-videos-container');
+            vidContainer.scrollTop = 0;
+            setCollapsedPx(0);
+            renderCurrentView();
+        }
+
+        function navigateUpOrHome() {
+            if (selectionMode) exitSelectionMode();
+            if (folderStack.length > 0) {
+                folderStack.pop();
+                setCollapsedPx(0);
+                renderCurrentView();
+            } else {
+                resetToHome();
+            }
+        }
+
+        function renderFolderContents() {
+            const cur = getCurrentFolder();
+            const vidContainer = document.getElementById('folder-videos-container');
+            const totalItems = cur.subfolders.length + cur.videos.length;
+            document.getElementById('folder-count-label').textContent = `${totalItems} item${totalItems === 1 ? '' : 's'}`;
+
+            if (totalItems === 0) {
+                vidContainer.innerHTML = `<div class="py-16 text-center text-sm text-nexa-textMuted">Empty folder</div>`;
+                return;
+            }
+
+            const sortedSubs = sortFoldersList(cur.subfolders);
+            const sortedVids = sortVideosList(cur.videos);
+
+            const subfoldersHtml = sortedSubs.map(sf => renderFolderRowHtml(sf)).join('');
+            const videosHtml = sortedVids.map((vid, idx) => {
+                const isSelected = selectedIds.has(vid.id);
+                return `
+                <div 
+                    onmousedown="startLongPress(${vid.id}, event)"
+                    onmouseup="cancelLongPress()"
+                    onmouseleave="cancelLongPress()"
+                    ontouchstart="startLongPress(${vid.id}, event)"
+                    ontouchend="cancelLongPress()"
+                    onclick="handleRowClick('video', ${vid.id})"
+                    class="row-pressable flex items-center justify-between px-4 py-3 ${isSelected ? 'bg-[#18202E]' : 'hover:bg-nexa-hover'} cursor-pointer transition-colors"
+                >
+                    <div class="flex items-center gap-3.5 min-w-0 flex-1 pr-2">
+                        <div class="relative w-24 h-14 rounded-lg bg-nexa-pill flex items-center justify-center shrink-0 overflow-hidden">
+                            <svg class="w-5 h-5 text-nexa-textMuted fill-current" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
+                            <span class="absolute bottom-1 right-1 bg-black/80 text-[10px] text-white px-1 rounded">${vid.duration}</span>
+                            ${vid.progress > 0 ? `<div class="absolute bottom-0 left-0 right-0 h-0.5 bg-zinc-700"><div class="h-full bg-nexa-blue" style="width:${vid.progress}%"></div></div>` : ''}
+                        </div>
+                        <div class="min-w-0">
+                            <h4 class="text-[14px] ${idx === 0 ? 'text-nexa-blue font-medium' : 'text-nexa-textMain'} truncate">${vid.title}</h4>
+                            <p class="text-xs text-nexa-textMuted mt-1">${vid.size}</p>
+                        </div>
+                    </div>
+                    <div class="shrink-0 pl-2">
+                        ${selectionMode ? renderCheckbox(isSelected) : `
+                        <button onclick="event.stopPropagation(); showToast('Video options')" class="p-1.5 text-nexa-textMuted hover:text-white">
+                            <svg class="w-[17px] h-[17px] fill-current" viewBox="0 0 24 24">
+                                <circle cx="12" cy="5.5" r="1.75"/>
+                                <circle cx="12" cy="12" r="1.75"/>
+                                <circle cx="12" cy="18.5" r="1.75"/>
+                            </svg>
+                        </button>`}
+                    </div>
+                </div>`;
+            }).join('');
+
+            vidContainer.innerHTML = subfoldersHtml + videosHtml;
+        }
+
+        // ---- DESTINATION PICKER (MOVE / COPY) ----
+        function openDestinationPicker(mode) {
+            if (selectedIds.size === 0) return;
+            pickerMode = mode;
+            pickerPath = [];
+
+            const titleEl = document.getElementById('picker-title');
+            const confirmBtn = document.getElementById('picker-confirm-btn');
+            titleEl.textContent = mode === 'move' ? 'Move to...' : 'Copy to...';
+            confirmBtn.textContent = mode === 'move' ? 'MOVE HERE' : 'COPY HERE';
+
+            document.getElementById('destination-picker-view').classList.remove('hidden');
+            renderPickerFolders();
+        }
+
+        function closeDestinationPicker() {
+            document.getElementById('destination-picker-view').classList.add('hidden');
+        }
+
+        function pickerGoBack() {
+            if (pickerPath.length > 0) {
+                pickerPath.pop();
+                renderPickerFolders();
+            } else {
+                closeDestinationPicker();
+            }
+        }
+
+        function getPickerCurrentFolders() {
+            if (pickerPath.length === 0) return folders;
+            return pickerPath[pickerPath.length - 1].subfolders;
+        }
+
+        function renderPickerFolders() {
+            const listEl = document.getElementById('picker-folder-list');
+            const breadcrumbEl = document.getElementById('picker-breadcrumb');
+            breadcrumbEl.textContent = pickerPath.length === 0
+                ? 'All folders'
+                : ['All folders', ...pickerPath.map(f => f.name)].join(' › ');
+
+            const currentList = getPickerCurrentFolders();
+            if (currentList.length === 0) {
+                listEl.innerHTML = `
+                    <div class="py-16 px-6 text-center">
+                        <p class="text-sm text-nexa-textMuted">No subfolders here</p>
+                        <p class="text-xs text-nexa-textMuted/70 mt-1">Tap CREATE to make a new folder or ${pickerMode === 'move' ? 'MOVE HERE' : 'COPY HERE'}</p>
+                    </div>`;
+                return;
+            }
+
+            listEl.innerHTML = currentList.map(f => {
+                const isSelf = pickerMode === 'move' && selectedIds.has(f.id);
+                return `
+                <div onclick="enterPickerFolder(${f.id})" class="flex items-center justify-between px-4 py-3 ${isSelf ? 'opacity-40 cursor-not-allowed' : 'hover:bg-nexa-hover active:bg-[#1A1F28] cursor-pointer'} transition-colors">
+                    <div class="flex items-center gap-4 min-w-0 flex-1 pr-2">
+                        <svg class="w-[40px] h-[32px] text-nexa-folder fill-current shrink-0" viewBox="0 0 24 24">
+                            <path d="M10.59 4.59C10.21 4.21 9.7 4 9.17 4H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2h-8l-1.41-1.41z"/>
+                        </svg>
+                        <div class="min-w-0 flex-1">
+                            <h4 class="text-[15px] font-normal text-nexa-textMain truncate">${f.name}</h4>
+                            <p class="text-[12px] text-nexa-textMuted mt-0.5">${getFolderVideoCountLabel(f)}</p>
+                        </div>
+                    </div>
+                    <svg class="w-4 h-4 text-nexa-textMuted shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <polyline points="9 18 15 12 9 6"/>
+                    </svg>
+                </div>`;
+            }).join('');
+        }
+
+        function enterPickerFolder(folderId) {
+            if (pickerMode === 'move' && selectedIds.has(folderId)) {
+                showToast("Cannot move a folder into itself");
+                return;
+            }
+            const currentList = getPickerCurrentFolders();
+            const target = currentList.find(f => f.id === folderId);
+            if (target) {
+                pickerPath.push(target);
+                renderPickerFolders();
+            }
+        }
+
+        function openCreateFolderModal() {
+            const input = document.getElementById('create-folder-input');
+            input.value = '';
+            document.getElementById('create-folder-modal').classList.remove('hidden');
+            setTimeout(() => input.focus(), 50);
+        }
+
+        function closeCreateFolderModal() {
+            document.getElementById('create-folder-modal').classList.add('hidden');
+        }
+
+        function confirmCreateFolder() {
+            const name = document.getElementById('create-folder-input').value.trim();
+            if (!name) return;
+
+            const newFolder = {
+                id: nextIdCounter++,
+                name,
+                videoCount: 0,
+                sizeMb: 0,
+                badge: null,
+                date: '12/6/26',
+                isBlue: true,
+                subfolders: [],
+                videos: []
+            };
+
+            const targetList = getPickerCurrentFolders();
+            targetList.unshift(newFolder);
+
+            closeCreateFolderModal();
+            renderPickerFolders();
+            renderCurrentView();
+            showToast(`Created "${name}"`);
+        }
+
+        function cloneFolderDeep(f) {
+            return {
+                ...f,
+                id: nextIdCounter++,
+                subfolders: (f.subfolders || []).map(sf => cloneFolderDeep(sf)),
+                videos: (f.videos || []).map(v => ({ ...v, id: nextIdCounter++ }))
+            };
+        }
+
+        function executePickerAction() {
+            const destFolder = pickerPath.length > 0 ? pickerPath[pickerPath.length - 1] : null;
+            const destName = destFolder ? destFolder.name : 'All folders';
+            const srcFolder = getCurrentFolder();
+            const count = selectedIds.size;
+
+            if (pickerMode === 'move') {
+                const movedFolders = [];
+                const movedVideos = [];
+
+                if (srcFolder) {
+                    srcFolder.subfolders = srcFolder.subfolders.filter(f => {
+                        if (selectedIds.has(f.id)) { movedFolders.push(f); return false; }
+                        return true;
+                    });
+                    srcFolder.videos = srcFolder.videos.filter(v => {
+                        if (selectedIds.has(v.id)) { movedVideos.push(v); return false; }
+                        return true;
+                    });
+                    srcFolder.videoCount = Math.max(0, srcFolder.videoCount - movedVideos.length);
+                } else {
+                    folders = folders.filter(f => {
+                        if (selectedIds.has(f.id)) { movedFolders.push(f); return false; }
+                        return true;
+                    });
+                }
+
+                if (destFolder) {
+                    destFolder.subfolders.push(...movedFolders);
+                    destFolder.videos.push(...movedVideos);
+                    destFolder.videoCount += movedVideos.length;
+                } else {
+                    folders.push(...movedFolders);
+                }
+
+                showToast(`Moved ${count} item${count > 1 ? 's' : ''} to ${destName}`);
+            } else {
+                const copiedFolders = [];
+                const copiedVideos = [];
+
+                if (srcFolder) {
+                    srcFolder.subfolders.forEach(f => {
+                        if (selectedIds.has(f.id)) copiedFolders.push(cloneFolderDeep(f));
+                    });
+                    srcFolder.videos.forEach(v => {
+                        if (selectedIds.has(v.id)) copiedVideos.push({ ...v, id: nextIdCounter++ });
+                    });
+                } else {
+                    folders.forEach(f => {
+                        if (selectedIds.has(f.id)) copiedFolders.push(cloneFolderDeep(f));
+                    });
+                }
+
+                if (destFolder) {
+                    destFolder.subfolders.push(...copiedFolders);
+                    destFolder.videos.push(...copiedVideos);
+                    destFolder.videoCount += copiedVideos.length;
+                } else {
+                    folders.push(...copiedFolders);
+                }
+
+                showToast(`Copied ${count} item${count > 1 ? 's' : ''} to ${destName}`);
+            }
+
+            closeDestinationPicker();
+            exitSelectionMode();
+            renderCurrentView();
+        }
+
+        // ---- CONFIRMATION MODALS (DELETE & VAULT) ----
+        function promptDeleteConfirm() {
+            const count = selectedIds.size;
+            if (count === 0) return;
+            pendingConfirmAction = 'delete';
+
+            document.getElementById('confirm-title').textContent = `Delete ${count} item${count > 1 ? 's' : ''}?`;
+            document.getElementById('confirm-desc').textContent = 'Selected items will be permanently removed from your device.';
+
+            const btn = document.getElementById('confirm-action-btn');
+            btn.textContent = 'Delete';
+            btn.className = 'px-5 py-2 rounded-full text-sm font-semibold bg-nexa-badge hover:opacity-90 text-white transition-all';
+
+            document.getElementById('confirm-modal').classList.remove('hidden');
+        }
+
+        function promptVaultConfirm() {
+            const count = selectedIds.size;
+            if (count === 0) return;
+            pendingConfirmAction = 'vault';
+
+            document.getElementById('confirm-title').textContent = `Move ${count} item${count > 1 ? 's' : ''} to Vault?`;
+            document.getElementById('confirm-desc').textContent = 'Selected items will be locked and moved to your Private Folder.';
+
+            const btn = document.getElementById('confirm-action-btn');
+            btn.textContent = 'Move to Vault';
+            btn.className = 'px-5 py-2 rounded-full text-sm font-semibold bg-nexa-fab hover:bg-nexa-fabHover text-white transition-all';
+
+            document.getElementById('confirm-modal').classList.remove('hidden');
+        }
+
+        function closeConfirmModal() {
+            pendingConfirmAction = null;
+            document.getElementById('confirm-modal').classList.add('hidden');
+        }
+
+        function executeConfirmedAction() {
+            const count = selectedIds.size;
+            const action = pendingConfirmAction;
+            closeConfirmModal();
+
+            if (action === 'delete') {
+                removeSelectedFromCurrent();
+                exitSelectionMode();
+                showToast(`Deleted ${count} item${count > 1 ? 's' : ''}`);
+            } else if (action === 'vault') {
+                removeSelectedFromCurrent();
+                exitSelectionMode();
+                showToast(`Moved ${count} item${count > 1 ? 's' : ''} to Private Vault`);
+            }
+        }
+
+        // ---- SELECTION HEADER ACTIONS: PLAY ALL & INFO ----
+        function actionPlayAll() {
+            const cur = getCurrentFolder();
+            let queue = [];
+
+            if (!cur) {
+                folders.forEach(f => {
+                    if (selectedIds.has(f.id) && f.videos) queue.push(...f.videos);
+                });
+            } else {
+                cur.subfolders.forEach(sf => {
+                    if (selectedIds.has(sf.id) && sf.videos) queue.push(...sf.videos);
+                });
+                cur.videos.forEach(v => {
+                    if (selectedIds.has(v.id)) queue.push(v);
+                });
+            }
+
+            if (queue.length === 0) {
+                showToast('No videos in selection');
+                return;
+            }
+
+            document.getElementById('play-all-header').textContent = `Playing All (${queue.length} videos)`;
+            document.getElementById('play-all-list').innerHTML = queue.map((v, idx) => `
+                <div onclick="showToast('Playing ${v.title.replace(/'/g, "\\'")}')" class="flex items-center justify-between p-2.5 rounded-xl ${idx === 0 ? 'bg-[#1D2638] border border-nexa-blue/40' : 'bg-nexa-bg hover:bg-nexa-hover'} cursor-pointer">
+                    <div class="flex items-center gap-3 min-w-0">
+                        <span class="text-xs font-bold ${idx === 0 ? 'text-nexa-blue' : 'text-nexa-textMuted'} w-4 text-center">${idx === 0 ? '▶' : idx + 1}</span>
+                        <div class="min-w-0">
+                            <p class="text-[13.5px] font-medium ${idx === 0 ? 'text-white' : 'text-nexa-textMain'} truncate">${v.title}</p>
+                            <p class="text-[11.5px] text-nexa-textMuted">${v.duration} • ${v.size}</p>
+                        </div>
+                    </div>
+                </div>
+            `).join('');
+
+            document.getElementById('play-all-modal').classList.remove('hidden');
+        }
+
+        function closePlayAllModal() {
+            document.getElementById('play-all-modal').classList.add('hidden');
+        }
+
+        function actionShowInfo() {
+            const cur = getCurrentFolder();
+            const body = document.getElementById('info-modal-body');
+
+            if (selectedIds.size === 1) {
+                const targetId = Array.from(selectedIds)[0];
+                const folderItem = (cur ? cur.subfolders : folders).find(f => f.id === targetId);
+                const videoItem = cur ? cur.videos.find(v => v.id === targetId) : null;
+
+                if (folderItem) {
+                    body.innerHTML = `
+                        <div class="flex justify-between py-1 border-b border-[#232934]"><span class="text-nexa-textMuted">Name</span><span class="font-medium text-white truncate max-w-[190px]">${folderItem.name}</span></div>
+                        <div class="flex justify-between py-1 border-b border-[#232934]"><span class="text-nexa-textMuted">Type</span><span>Folder</span></div>
+                        <div class="flex justify-between py-1 border-b border-[#232934]"><span class="text-nexa-textMuted">Contents</span><span>${getFolderVideoCountLabel(folderItem)}</span></div>
+                        <div class="flex justify-between py-1"><span class="text-nexa-textMuted">Modified</span><span>${folderItem.date}</span></div>`;
+                } else if (videoItem) {
+                    body.innerHTML = `
+                        <div class="flex justify-between py-1 border-b border-[#232934]"><span class="text-nexa-textMuted">Name</span><span class="font-medium text-white truncate max-w-[190px]">${videoItem.title}</span></div>
+                        <div class="flex justify-between py-1 border-b border-[#232934]"><span class="text-nexa-textMuted">Type</span><span>Video File</span></div>
+                        <div class="flex justify-between py-1 border-b border-[#232934]"><span class="text-nexa-textMuted">Duration</span><span>${videoItem.duration}</span></div>
+                        <div class="flex justify-between py-1"><span class="text-nexa-textMuted">Size</span><span>${videoItem.size}</span></div>`;
+                }
+            } else {
+                body.innerHTML = `
+                    <div class="flex justify-between py-1 border-b border-[#232934]"><span class="text-nexa-textMuted">Selected Items</span><span class="font-medium text-white">${selectedIds.size}</span></div>
+                    <div class="flex justify-between py-1"><span class="text-nexa-textMuted">Location</span><span>${cur ? cur.name : 'All folders'}</span></div>`;
+            }
+
+            document.getElementById('info-modal').classList.remove('hidden');
+        }
+
+        function closeInfoModal() {
+            document.getElementById('info-modal').classList.add('hidden');
+        }
+
+        // ---- OTHER SELECTION ACTION BAR HANDLERS ----
+        function toggleSelectAll() {
+            const ids = getSelectableIdsInCurrentView();
+            if (ids.length === 0) return;
+
+            if (selectedIds.size === ids.length) {
+                selectedIds.clear();
+                exitSelectionMode();
+                showToast('Selection cleared');
+            } else {
+                ids.forEach(id => selectedIds.add(id));
+                updateSelectionUI();
+                renderCurrentView();
+                showToast(`Selected all ${ids.length} items`);
+            }
+        }
+
+        function actionRename() {
+            if (selectedIds.size !== 1) {
+                showToast('Select 1 item to rename');
+                return;
+            }
+            const targetId = Array.from(selectedIds)[0];
+            const cur = getCurrentFolder();
+            const fItem = (cur ? cur.subfolders : folders).find(f => f.id === targetId);
+            const vItem = cur ? cur.videos.find(v => v.id === targetId) : null;
+            if (!fItem && !vItem) return;
+
+            const input = document.getElementById('rename-input');
+            input.value = fItem ? fItem.name : vItem.title;
+            document.getElementById('rename-modal').classList.remove('hidden');
+            setTimeout(() => input.focus(), 50);
+        }
+
+        function closeRenameModal() {
+            document.getElementById('rename-modal').classList.add('hidden');
+        }
+
+        function confirmRename() {
+            const newName = document.getElementById('rename-input').value.trim();
+            if (!newName) return;
+
+            const targetId = Array.from(selectedIds)[0];
+            const cur = getCurrentFolder();
+            const fItem = (cur ? cur.subfolders : folders).find(f => f.id === targetId);
+            const vItem = cur ? cur.videos.find(v => v.id === targetId) : null;
+
+            if (fItem) fItem.name = newName;
+            if (vItem) vItem.title = newName;
+
+            closeRenameModal();
+            exitSelectionMode();
+            showToast('Renamed successfully');
+        }
+
+        function removeSelectedFromCurrent() {
+            const cur = getCurrentFolder();
+            if (cur) {
+                cur.subfolders = cur.subfolders.filter(f => !selectedIds.has(f.id));
+                const prevLen = cur.videos.length;
+                cur.videos = cur.videos.filter(v => !selectedIds.has(v.id));
+                cur.videoCount = Math.max(0, cur.videoCount - (prevLen - cur.videos.length));
+            } else {
+                folders = folders.filter(f => !selectedIds.has(f.id));
+            }
+        }
+
+        function resetToHome() {
+            closeDestinationPicker();
+            exitSelectionMode();
+            folderStack = [];
+            switchBottomTab('video');
+            document.getElementById('folder-list-container').scrollTop = 0;
+            setCollapsedPx(0);
+            renderCurrentView();
+        }
+
+        function switchBottomTab(tab) {
+            closeDestinationPicker();
+            if (selectionMode && tab !== 'video') {
+                exitSelectionMode();
+            }
+
+            const videoContent = document.getElementById('tab-video-content');
+            const settingsContent = document.getElementById('tab-settings-content');
+            const fab = document.getElementById('circular-resume-btn');
+
+            const pillVideo = document.getElementById('nav-pill-video');
+            const labelVideo = document.getElementById('nav-label-video');
+            const playIcon = document.getElementById('nav-play-icon');
+            const pillSettings = document.getElementById('nav-pill-settings');
+            const labelSettings = document.getElementById('nav-label-settings');
+
+            if (tab === 'video') {
+                videoContent.classList.remove('hidden');
+                settingsContent.classList.add('hidden');
+                if (!selectionMode) fab.classList.remove('hidden');
+
+                pillVideo.classList.add('bg-nexa-pillActive');
+                pillVideo.classList.remove('bg-transparent');
+                playIcon.classList.remove('opacity-55', 'grayscale');
+                labelVideo.classList.add('font-bold', 'text-white');
+                labelVideo.classList.remove('font-medium', 'text-nexa-textMuted');
+
+                pillSettings.classList.remove('bg-nexa-pillActive', 'text-[#E8EAED]');
+                pillSettings.classList.add('bg-transparent', 'text-nexa-textMuted');
+                labelSettings.classList.remove('font-bold', 'text-white');
+                labelSettings.classList.add('font-medium', 'text-nexa-textMuted');
+            } else {
+                videoContent.classList.add('hidden');
+                settingsContent.classList.remove('hidden');
+                fab.classList.add('hidden');
+
+                pillSettings.classList.add('bg-nexa-pillActive', 'text-[#E8EAED]');
+                pillSettings.classList.remove('bg-transparent', 'text-nexa-textMuted');
+                labelSettings.classList.add('font-bold', 'text-white');
+                labelSettings.classList.remove('font-medium', 'text-nexa-textMuted');
+
+                pillVideo.classList.remove('bg-nexa-pillActive');
+                pillVideo.classList.add('bg-transparent');
+                playIcon.classList.add('opacity-55', 'grayscale');
+                labelVideo.classList.remove('font-bold', 'text-white');
+                labelVideo.classList.add('font-medium', 'text-nexa-textMuted');
+            }
+        }
+
+        function toggleSearch() {
+            const box = document.getElementById('search-box');
+            const input = document.getElementById('search-input');
+            box.classList.toggle('hidden');
+            if (!box.classList.contains('hidden')) {
+                input.focus();
+            } else {
+                input.value = '';
+                renderCurrentView();
+            }
+        }
+
+        function handleSearch() {
+            renderCurrentView();
+        }
+
+        function openResumeSheet() {
+            document.getElementById('resume-modal').classList.remove('hidden');
+        }
+
+        function closeResumeSheet() {
+            document.getElementById('resume-modal').classList.add('hidden');
+        }
+
+        function playResumedVideo() {
+            closeResumeSheet();
+            showToast('Resuming Blade.Runner.2099.S01E01...');
+        }
+
+        let toastTimer;
+        function showToast(msg) {
+            const toast = document.getElementById('toast');
+            toast.textContent = msg;
+            toast.classList.remove('opacity-0');
+            clearTimeout(toastTimer);
+            toastTimer = setTimeout(() => {
+                toast.classList.add('opacity-0');
+            }, 2000);
+        }
+
+        window.onload = () => {
+            renderCurrentView();
+            setupCoordinatedScroll();
+            setupSortSheetSwipe();
+            lucide.createIcons();
+        };
+    </script>
+</body>
+</html>

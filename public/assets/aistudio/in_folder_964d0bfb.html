@@ -1,0 +1,634 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Blade.Runner.2099.S01.1 — Video List</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Roboto:wght@400;500;700&display=swap" rel="stylesheet">
+  <style>
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    body {
+      margin: 0;
+      padding: 0;
+      background-color: #080A0D;
+      color: #E4E7EC;
+      font-family: 'Roboto', 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+    }
+
+    /* Clean subtle scrollbar */
+    .custom-scroll::-webkit-scrollbar {
+      width: 3px;
+    }
+    .custom-scroll::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    .custom-scroll::-webkit-scrollbar-thumb {
+      background: #232833;
+      border-radius: 9999px;
+    }
+
+    /* Multi-line clamp for exact 3-line filename wrap */
+    .clamp-3 {
+      display: -webkit-box;
+      -webkit-line-clamp: 3;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+    }
+  </style>
+</head>
+<body class="min-h-screen min-h-[100dvh] flex items-center justify-center p-0 sm:p-4 select-none">
+
+  <!-- Mobile Viewport Shell (No Android status bar, No Android bottom navigation bar) -->
+  <div id="app-shell" class="relative w-full max-w-[400px] h-[100dvh] sm:h-[820px] bg-[#111318] sm:rounded-[34px] sm:border-[5px] sm:border-[#1E222B] flex flex-col overflow-hidden shadow-[0_24px_64px_rgba(0,0,0,0.88)]">
+
+    <!-- 1. TOP APP HEADER -->
+    <header class="shrink-0 bg-[#111318] px-2 pt-3 pb-2 flex items-center justify-between z-20">
+      <div class="flex items-center gap-2 min-w-0 flex-1">
+        <!-- Back Arrow Button -->
+        <button
+          id="back-btn"
+          onclick="handleBack()"
+          aria-label="Back"
+          class="w-11 h-11 shrink-0 rounded-full flex items-center justify-center text-[#E8EAED] hover:bg-white/[0.06] active:bg-white/[0.12] transition-colors cursor-pointer"
+        >
+          <svg class="w-[22px] h-[22px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+            <line x1="19" y1="12" x2="5" y2="12"></line>
+            <polyline points="12 19 5 12 12 5"></polyline>
+          </svg>
+        </button>
+
+        <!-- Folder Title -->
+        <h1 class="text-[20px] font-normal tracking-[0.005em] text-[#ECEEF2] truncate pr-2">
+          Blade.Runner.2099.S01.1
+        </h1>
+      </div>
+
+      <!-- Right 3-Dot Overflow Menu -->
+      <div class="relative shrink-0">
+        <button
+          id="header-menu-btn"
+          onclick="toggleHeaderMenu(event)"
+          aria-label="More options"
+          class="w-10 h-10 rounded-full flex items-center justify-center text-[#E8EAED] hover:bg-white/[0.06] active:bg-white/[0.12] transition-colors cursor-pointer"
+        >
+          <svg class="w-[21px] h-[21px] fill-current" viewBox="0 0 24 24">
+            <path d="M12 8c1.1 0 2-.9 2-2s-.9-2-2-2-2 .9-2 2 .9 2 2 2zm0 2c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2zm0 6c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2z"/>
+          </svg>
+        </button>
+
+        <!-- Header Overflow Dropdown -->
+        <div
+          id="header-dropdown"
+          class="hidden absolute right-2 top-11 w-44 bg-[#1C2029] border border-[#2A303D] rounded-xl py-1.5 shadow-2xl z-40"
+        >
+          <button onclick="triggerMenuAction('Sort by')" class="w-full text-left px-4 py-2.5 text-[14px] text-[#E4E7EC] hover:bg-white/[0.06] transition-colors">
+            Sort by
+          </button>
+          <button onclick="triggerMenuAction('Select items')" class="w-full text-left px-4 py-2.5 text-[14px] text-[#E4E7EC] hover:bg-white/[0.06] transition-colors">
+            Select
+          </button>
+          <button onclick="triggerMenuAction('Folder refreshed')" class="w-full text-left px-4 py-2.5 text-[14px] text-[#E4E7EC] hover:bg-white/[0.06] transition-colors">
+            Refresh
+          </button>
+          <button onclick="triggerMenuAction('7 videos • 9.4 GB')" class="w-full text-left px-4 py-2.5 text-[14px] text-[#E4E7EC] hover:bg-white/[0.06] transition-colors">
+            Properties
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <!-- 2. RIGHT-ALIGNED TOOLBAR (List View Icon | Vertical Divider | Sort Icon) -->
+    <div class="shrink-0 flex items-center justify-end px-4 pt-1.5 pb-2.5">
+      <div class="flex items-center gap-2 text-[#8E949E]">
+        <!-- List/Queue Icon -->
+        <button
+          id="view-toggle-btn"
+          onclick="toggleCompactDensity()"
+          aria-label="List view"
+          class="p-1.5 rounded-full hover:text-white hover:bg-white/[0.06] active:bg-white/[0.1] transition-colors cursor-pointer"
+        >
+          <svg class="w-[19px] h-[19px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+            <line x1="8" y1="6" x2="20" y2="6"></line>
+            <line x1="8" y1="12" x2="20" y2="12"></line>
+            <line x1="8" y1="18" x2="20" y2="18"></line>
+            <circle cx="4" cy="6" r="1.15" fill="currentColor" stroke="none"></circle>
+            <circle cx="4" cy="12" r="1.15" fill="currentColor" stroke="none"></circle>
+            <circle cx="4" cy="18" r="1.15" fill="currentColor" stroke="none"></circle>
+          </svg>
+        </button>
+
+        <!-- Vertical Hairline Divider -->
+        <span class="h-4 w-[1px] bg-[#252A34]"></span>
+
+        <!-- Sort Up/Down Arrows Icon -->
+        <button
+          id="sort-btn"
+          onclick="toggleSortOrder()"
+          aria-label="Sort episodes"
+          class="p-1.5 rounded-full hover:text-white hover:bg-white/[0.06] active:bg-white/[0.1] transition-colors cursor-pointer"
+        >
+          <svg class="w-[18px] h-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M7 20V4M7 4L3 8M7 4l4 4"></path>
+            <path d="M17 4v16m0 0l-4-4m4 4l4-4"></path>
+          </svg>
+        </button>
+      </div>
+    </div>
+
+    <!-- 3. SCROLLABLE VIDEO LIST -->
+    <main id="video-list" class="flex-1 overflow-y-auto custom-scroll pb-6">
+      <!-- Populated dynamically via JS -->
+    </main>
+
+    <!-- 4. INTERACTIVE MINI PLAYER PREVIEW SHEET (Opens when tapping an episode) -->
+    <div id="player-modal" class="hidden absolute inset-0 z-40 bg-black/80 flex flex-col justify-end">
+      <div class="bg-[#171A22] border-t border-[#272D3B] rounded-t-2xl p-4 pb-6">
+        <div class="flex items-center justify-between mb-3">
+          <div class="flex items-center gap-2">
+            <span class="w-2 h-2 rounded-full bg-[#669DF6] animate-pulse"></span>
+            <span class="text-[11px] font-semibold uppercase tracking-wider text-[#669DF6]">Now Playing</span>
+          </div>
+          <button onclick="closePlayerModal()" class="p-1 rounded-full text-[#8E949E] hover:text-white hover:bg-white/10">
+            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+              <line x1="18" y1="6" x2="6" y2="18"></line>
+              <line x1="6" y1="6" x2="18" y2="18"></line>
+            </svg>
+          </button>
+        </div>
+
+        <!-- Simulated 16:9 Player Frame -->
+        <div id="player-stage" class="relative w-full aspect-video rounded-xl overflow-hidden bg-black mb-3.5 border border-white/10 flex items-center justify-center">
+          <div id="player-backdrop" class="absolute inset-0"></div>
+          <button id="play-pause-btn" onclick="togglePlayPause()" class="relative z-10 w-12 h-12 rounded-full bg-black/60 border border-white/25 text-white flex items-center justify-center hover:scale-105 active:scale-95 transition">
+            <svg id="play-pause-icon" class="w-5 h-5 fill-current" viewBox="0 0 24 24">
+              <rect x="6" y="5" width="4" height="14"></rect>
+              <rect x="14" y="5" width="4" height="14"></rect>
+            </svg>
+          </button>
+          <div class="absolute bottom-2.5 left-3 right-3 z-10">
+            <div class="flex items-center justify-between text-[11px] text-white/90 mb-1 font-mono">
+              <span id="player-current-time">00:29</span>
+              <span id="player-total-time">1:01:04</span>
+            </div>
+            <div class="w-full h-1 bg-white/25 rounded-full overflow-hidden">
+              <div id="player-scrubber" class="h-full bg-[#669DF6] w-[18%]"></div>
+            </div>
+          </div>
+        </div>
+
+        <p id="player-title" class="text-[13.5px] text-[#ECEEF2] leading-snug break-all">
+          Blade.Runner.2099.S01E08.1080p.WEB-DL.Hindi.5.1-English.5.1.ESub.x264-HDHub4...
+        </p>
+      </div>
+    </div>
+
+    <!-- 5. EPISODE ROW ACTION SHEET (Opens on 3-dot click) -->
+    <div id="row-sheet" onclick="closeRowSheet()" class="hidden absolute inset-0 z-40 bg-black/70 flex flex-col justify-end">
+      <div onclick="event.stopPropagation()" class="bg-[#171A22] border-t border-[#272D3B] rounded-t-2xl pt-3 pb-5 px-2">
+        <div class="w-9 h-1 rounded-full bg-[#323846] mx-auto mb-3"></div>
+        <p id="sheet-filename" class="px-3 pb-3 text-[13px] text-[#9AA0A6] border-b border-[#232834] truncate">
+          Episode filename
+        </p>
+        <div class="pt-1.5 flex flex-col">
+          <button onclick="sheetAction('Play')" class="flex items-center gap-3.5 px-3.5 py-3 rounded-xl text-[14.5px] text-[#ECEEF2] hover:bg-white/[0.06] text-left">
+            <svg class="w-[18px] h-[18px] text-[#669DF6] fill-current" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
+            <span>Play</span>
+          </button>
+          <button onclick="sheetAction('Rename')" class="flex items-center gap-3.5 px-3.5 py-3 rounded-xl text-[14.5px] text-[#ECEEF2] hover:bg-white/[0.06] text-left">
+            <svg class="w-[18px] h-[18px] text-[#8E949E]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>
+            <span>Rename</span>
+          </button>
+          <button onclick="sheetAction('Properties')" class="flex items-center gap-3.5 px-3.5 py-3 rounded-xl text-[14.5px] text-[#ECEEF2] hover:bg-white/[0.06] text-left">
+            <svg class="w-[18px] h-[18px] text-[#8E949E]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>
+            <span>Properties</span>
+          </button>
+          <button onclick="sheetAction('Delete')" class="flex items-center gap-3.5 px-3.5 py-3 rounded-xl text-[14.5px] text-[#F28B82] hover:bg-white/[0.06] text-left">
+            <svg class="w-[18px] h-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/></svg>
+            <span>Delete</span>
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 6. SUBTLE TOAST -->
+    <div
+      id="toast"
+      class="pointer-events-none opacity-0 transition-opacity duration-200 absolute bottom-6 left-1/2 -translate-x-1/2 z-50 bg-[#242934] border border-[#323948] text-[#F1F3F4] text-[12px] font-medium px-4 py-2 rounded-full shadow-xl whitespace-nowrap"
+    >
+      Message
+    </div>
+
+  </div>
+
+  <script>
+    // Exact 7 Episodes in the exact screenshot order, titles, dates, timestamps, and active state
+    const episodes = [
+      {
+        id: 1,
+        title: 'Blade.Runner.2099.S01E08.1080p.WEB-DL.Hindi.5.1-English.5.1.ESub.x264-HDHub4...',
+        timestamp: '00:29/1:01:04',
+        date: '11/30/26',
+        progress: 2,
+        active: true,
+        scene: 'tv-monitors'
+      },
+      {
+        id: 2,
+        title: 'Blade.Runner.2099.S01E02.1080p.WEB-DL.Hindi.5.1-English.5.1.ESub.x264-HDHub4...',
+        timestamp: '11:50/1:01:41',
+        date: '11/25/26',
+        progress: 19,
+        active: false,
+        scene: 'amber-corridor'
+      },
+      {
+        id: 3,
+        title: 'Blade.Runner.2099.S01E04.1080p.WEB-DL.Hindi.5.1-English.5.1.ESub.x264-HDHub4...',
+        timestamp: '52:05/52:05',
+        date: '11/25/26',
+        progress: 0,
+        active: false,
+        scene: 'lowkey-duo'
+      },
+      {
+        id: 4,
+        title: 'Blade.Runner.2099.S01E07.1080p.WEB-DL.Hindi.5.1-English.5.1.ESub.x264-HDHub4...',
+        timestamp: '56:39',
+        date: '11/25/26',
+        progress: 0,
+        active: false,
+        scene: 'teal-dialogue'
+      },
+      {
+        id: 5,
+        title: 'Blade.Runner.2099.S01E03.1080p.WEB-DL.Hindi.5.1-English.5.1.ESub.x264-HDHub4...',
+        timestamp: '55:19',
+        date: '11/25/26',
+        progress: 0,
+        active: false,
+        scene: 'amber-room'
+      },
+      {
+        id: 6,
+        title: 'Blade.Runner.2099.S01E05.1080p.WEB-DL.Hindi.5.1-English.5.1.ESub.x264-HDHub4...',
+        timestamp: '--:--/53:57',
+        date: '11/25/26',
+        progress: 0,
+        active: false,
+        scene: 'cyan-window'
+      },
+      {
+        id: 7,
+        title: 'Blade.Runner.2099.S01E06.1080p.WEB-DL.Hindi.5.1-English.5.1.ESub.x264-HDHub4...',
+        timestamp: '50:51',
+        date: '11/25/26',
+        progress: 0,
+        active: false,
+        scene: 'golden-backlit'
+      }
+    ];
+
+    let isReversed = false;
+    let isCompact = false;
+    let selectedSheetEpisode = null;
+    let isPlaying = true;
+
+    // Cinematic custom SVG/Gradient artwork per thumbnail matching each screenshot frame
+    function getThumbnailHTML(scene) {
+      switch (scene) {
+        case 'tv-monitors':
+          return `
+            <svg viewBox="0 0 132 74" class="w-full h-full block" preserveAspectRatio="xMidYMid slice">
+              <defs>
+                <linearGradient id="bg1" x1="0" y1="0" x2="1" y2="1">
+                  <stop offset="0%" stop-color="#3c260e"/>
+                  <stop offset="50%" stop-color="#69461c"/>
+                  <stop offset="100%" stop-color="#221912"/>
+                </linearGradient>
+              </defs>
+              <rect width="132" height="74" fill="url(#bg1)"/>
+              <!-- Four CRT monitors in background -->
+              <rect x="10" y="6" width="38" height="26" rx="3" fill="#4f748c" stroke="#221b15" stroke-width="2"/>
+              <circle cx="24" cy="18" r="5" fill="#d9534f" opacity="0.8"/>
+              <circle cx="36" cy="19" r="5" fill="#d9534f" opacity="0.85"/>
+              <rect x="84" y="6" width="38" height="26" rx="3" fill="#4f748c" stroke="#221b15" stroke-width="2"/>
+              <circle cx="96" cy="18" r="5" fill="#d9534f" opacity="0.85"/>
+              <circle cx="109" cy="19" r="5" fill="#d9534f" opacity="0.75"/>
+              <rect x="8" y="38" width="40" height="28" rx="3" fill="#496d84" stroke="#221b15" stroke-width="2"/>
+              <rect x="84" y="38" width="40" height="28" rx="3" fill="#6d4323" stroke="#221b15" stroke-width="2"/>
+              <!-- Central character silhouette -->
+              <path d="M40 74 C42 54, 52 46, 66 46 C80 46, 90 54, 92 74 Z" fill="#231c19"/>
+              <path d="M53 47 L66 74 L79 47 Z" fill="#4f2924"/>
+              <ellipse cx="66" cy="31" rx="11" ry="14" fill="#b98963"/>
+              <path d="M55 27 C55 18, 77 18, 77 27 C75 22, 57 22, 55 27 Z" fill="#3a291e"/>
+            </svg>
+          `;
+        case 'amber-corridor':
+          return `
+            <svg viewBox="0 0 132 74" class="w-full h-full block" preserveAspectRatio="xMidYMid slice">
+              <defs>
+                <linearGradient id="bg2" x1="0" y1="0" x2="1" y2="0.4">
+                  <stop offset="0%" stop-color="#3c0806"/>
+                  <stop offset="45%" stop-color="#b83b14"/>
+                  <stop offset="100%" stop-color="#e37b29"/>
+                </linearGradient>
+              </defs>
+              <rect width="132" height="74" fill="url(#bg2)"/>
+              <rect x="52" y="8" width="38" height="44" fill="#ff9e44" opacity="0.55"/>
+              <line x1="96" y1="4" x2="96" y2="70" stroke="#ffd27d" stroke-width="1.5" stroke-dasharray="2 3" opacity="0.7"/>
+              <line x1="106" y1="4" x2="106" y2="70" stroke="#ffd27d" stroke-width="1.5" stroke-dasharray="2 3" opacity="0.6"/>
+              <!-- Left & Right figures -->
+              <path d="M22 74 L25 36 C25 30, 36 30, 37 36 L42 74 Z" fill="#1d0907"/>
+              <circle cx="31" cy="24" r="6.5" fill="#240b09"/>
+              <path d="M76 74 L79 34 C80 28, 91 28, 92 34 L96 74 Z" fill="#26100a"/>
+              <circle cx="85" cy="23" r="6" fill="#3d1c12"/>
+            </svg>
+          `;
+        case 'lowkey-duo':
+          return `
+            <svg viewBox="0 0 132 74" class="w-full h-full block" preserveAspectRatio="xMidYMid slice">
+              <defs>
+                <linearGradient id="bg3" x1="0" y1="0" x2="1" y2="1">
+                  <stop offset="0%" stop-color="#271e15"/>
+                  <stop offset="55%" stop-color="#6e5128"/>
+                  <stop offset="100%" stop-color="#9e7738"/>
+                </linearGradient>
+              </defs>
+              <rect width="132" height="74" fill="url(#bg3)"/>
+              <!-- Left woman -->
+              <path d="M12 74 C14 52, 22 45, 33 45 C44 45, 50 53, 52 74 Z" fill="#1a1511"/>
+              <ellipse cx="33" cy="32" rx="9.5" ry="12" fill="#8b6645"/>
+              <!-- Right woman -->
+              <path d="M58 74 C60 50, 70 43, 83 43 C96 43, 104 51, 106 74 Z" fill="#221912"/>
+              <ellipse cx="82" cy="30" rx="9" ry="11.5" fill="#b48759"/>
+              <circle cx="82" cy="17" r="4.5" fill="#5e4329"/>
+            </svg>
+          `;
+        case 'teal-dialogue':
+          return `
+            <svg viewBox="0 0 132 74" class="w-full h-full block" preserveAspectRatio="xMidYMid slice">
+              <defs>
+                <linearGradient id="bg4" x1="0" y1="0" x2="1" y2="1">
+                  <stop offset="0%" stop-color="#193338"/>
+                  <stop offset="55%" stop-color="#28494e"/>
+                  <stop offset="100%" stop-color="#0d171a"/>
+                </linearGradient>
+              </defs>
+              <rect width="132" height="74" fill="url(#bg4)"/>
+              <!-- Left foreground shoulder/head -->
+              <path d="M0 74 C4 48, 22 42, 46 52 L56 74 Z" fill="#3b2f28"/>
+              <ellipse cx="31" cy="34" rx="14" ry="16" fill="#9a775b"/>
+              <!-- Right man -->
+              <path d="M68 74 C70 50, 82 42, 98 42 C112 42, 122 50, 126 74 Z" fill="#11171a"/>
+              <ellipse cx="95" cy="30" rx="10" ry="12.5" fill="#8f6b4f"/>
+            </svg>
+          `;
+        case 'amber-room':
+          return `
+            <svg viewBox="0 0 132 74" class="w-full h-full block" preserveAspectRatio="xMidYMid slice">
+              <defs>
+                <linearGradient id="bg5" x1="0" y1="0" x2="1" y2="0.5">
+                  <stop offset="0%" stop-color="#2d1c12"/>
+                  <stop offset="45%" stop-color="#754c2d"/>
+                  <stop offset="100%" stop-color="#2d4c52"/>
+                </linearGradient>
+              </defs>
+              <rect width="132" height="74" fill="url(#bg5)"/>
+              <rect x="44" y="10" width="22" height="32" fill="#b37846" opacity="0.45"/>
+              <path d="M22 74 L25 32 C26 26, 36 26, 37 32 L41 74 Z" fill="#1b1410"/>
+              <circle cx="31" cy="21" r="6" fill="#7c5a40"/>
+              <path d="M54 74 L58 30 C59 24, 71 24, 72 30 L77 74 Z" fill="#231914"/>
+              <circle cx="65" cy="19" r="6.5" fill="#8c674a"/>
+            </svg>
+          `;
+        case 'cyan-window':
+          return `
+            <svg viewBox="0 0 132 74" class="w-full h-full block" preserveAspectRatio="xMidYMid slice">
+              <defs>
+                <linearGradient id="bg6" x1="0" y1="0" x2="1" y2="0">
+                  <stop offset="0%" stop-color="#dcd2b4"/>
+                  <stop offset="45%" stop-color="#698b8d"/>
+                  <stop offset="100%" stop-color="#1b3439"/>
+                </linearGradient>
+              </defs>
+              <rect width="132" height="74" fill="url(#bg6)"/>
+              <rect x="0" y="0" width="44" height="74" fill="#ebe2c7" opacity="0.85"/>
+              <!-- Woman portrait -->
+              <path d="M46 74 C48 52, 58 44, 74 44 C90 44, 100 52, 102 74 Z" fill="#21393e"/>
+              <ellipse cx="73" cy="31" rx="11" ry="14" fill="#929e9a"/>
+              <path d="M61 28 C61 16, 85 16, 85 28 L87 46 L59 46 Z" fill="#3b362e" opacity="0.8"/>
+            </svg>
+          `;
+        case 'golden-backlit':
+        default:
+          return `
+            <svg viewBox="0 0 132 74" class="w-full h-full block" preserveAspectRatio="xMidYMid slice">
+              <defs>
+                <linearGradient id="bg7" x1="0" y1="0.2" x2="1" y2="0.4">
+                  <stop offset="0%" stop-color="#203142"/>
+                  <stop offset="50%" stop-color="#9e7d56"/>
+                  <stop offset="100%" stop-color="#f7dca4"/>
+                </linearGradient>
+              </defs>
+              <rect width="132" height="74" fill="url(#bg7)"/>
+              <rect x="64" y="6" width="64" height="48" fill="#fff3d1" opacity="0.72"/>
+              <line x1="94" y1="6" x2="94" y2="54" stroke="#7d684d" stroke-width="2"/>
+              <!-- Man silhouette -->
+              <path d="M18 74 C21 48, 34 40, 48 40 C62 40, 74 48, 78 74 Z" fill="#1e2a38"/>
+              <ellipse cx="47" cy="26" rx="11.5" ry="14" fill="#293647"/>
+              <path d="M74 62 L106 55 L112 58 L78 68 Z" fill="#293647"/>
+            </svg>
+          `;
+      }
+    }
+
+    // Render the 7 video rows matching the screenshot
+    function renderVideoList() {
+      const container = document.getElementById('video-list');
+      const data = isReversed ? [...episodes].reverse() : episodes;
+
+      container.innerHTML = data.map(ep => {
+        const isActive = ep.active;
+        const titleColor = isActive ? 'text-[#669DF6]' : 'text-[#E4E7EC]';
+        const timeColor = isActive ? 'text-[#669DF6]' : 'text-[#8E949E]';
+        const rowPadding = isCompact ? 'py-[5px]' : 'py-[7px]';
+
+        return `
+          <div
+            onclick="handleEpisodeClick(${ep.id})"
+            class="flex items-center justify-between px-4 ${rowPadding} hover:bg-white/[0.035] active:bg-white/[0.07] cursor-pointer transition-colors"
+          >
+            <!-- Left 16:9 Rounded Thumbnail -->
+            <div class="relative shrink-0 w-[132px] h-[74px] rounded-[8px] overflow-hidden bg-[#1A1E27]">
+              ${getThumbnailHTML(ep.scene)}
+
+              <!-- Bottom-Left Dark Date Badge -->
+              <span class="absolute bottom-1.5 left-1.5 bg-black/75 text-[#ECEEF2] text-[11px] font-medium leading-none px-1.5 py-[3px] rounded-[4px] tracking-tight">
+                ${ep.date}
+              </span>
+
+              <!-- Bottom Playback Progress Bar (for partially watched episodes like S01E02) -->
+              ${ep.progress > 2 ? `
+                <div class="absolute bottom-0 left-0 right-0 h-[2.5px] bg-white/20">
+                  <div class="h-full bg-[#669DF6]" style="width: ${ep.progress}%"></div>
+                </div>
+              ` : ''}
+            </div>
+
+            <!-- Middle 3-Line Filename + Timestamp -->
+            <div class="min-w-0 flex-1 pl-3.5 pr-1">
+              <h2 class="text-[13.5px] leading-[1.3] font-normal clamp-3 break-all ${titleColor}">
+                ${ep.title}
+              </h2>
+              <p class="text-[12px] leading-tight mt-1.5 font-normal ${timeColor}">
+                ${ep.timestamp}
+              </p>
+            </div>
+
+            <!-- Right Vertical 3-Dot Menu -->
+            <button
+              onclick="openRowSheet(event, ${ep.id})"
+              aria-label="Episode options"
+              class="shrink-0 p-1.5 -mr-1.5 rounded-full text-[#8E949E] hover:text-white hover:bg-white/[0.08] transition-colors cursor-pointer"
+            >
+              <svg class="w-[18px] h-[18px] fill-current" viewBox="0 0 24 24">
+                <path d="M12 8c1.1 0 2-.9 2-2s-.9-2-2-2-2 .9-2 2 .9 2 2 2zm0 2c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2zm0 6c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2z"/>
+              </svg>
+            </button>
+          </div>
+        `;
+      }).join('');
+    }
+
+    // Clicking an episode highlights it in blue (#669DF6) and opens the mini player preview
+    function handleEpisodeClick(id) {
+      let chosen = null;
+      episodes.forEach(ep => {
+        ep.active = (ep.id === id);
+        if (ep.active) chosen = ep;
+      });
+      renderVideoList();
+
+      if (chosen) {
+        openPlayerModal(chosen);
+      }
+    }
+
+    function openPlayerModal(ep) {
+      const modal = document.getElementById('player-modal');
+      document.getElementById('player-title').textContent = ep.title;
+      document.getElementById('player-backdrop').innerHTML = getThumbnailHTML(ep.scene);
+
+      const parts = ep.timestamp.split('/');
+      document.getElementById('player-current-time').textContent = parts.length > 1 ? (parts[0] === '--:--' ? '00:00' : parts[0]) : '00:00';
+      document.getElementById('player-total-time').textContent = parts.length > 1 ? parts[1] : parts[0];
+      document.getElementById('player-scrubber').style.width = `${Math.max(ep.progress, 6)}%`;
+
+      isPlaying = true;
+      updatePlayPauseIcon();
+      modal.classList.remove('hidden');
+    }
+
+    function closePlayerModal() {
+      document.getElementById('player-modal').classList.add('hidden');
+    }
+
+    function togglePlayPause() {
+      isPlaying = !isPlaying;
+      updatePlayPauseIcon();
+    }
+
+    function updatePlayPauseIcon() {
+      const icon = document.getElementById('play-pause-icon');
+      if (isPlaying) {
+        icon.innerHTML = `<rect x="6" y="5" width="4" height="14"></rect><rect x="14" y="5" width="4" height="14"></rect>`;
+      } else {
+        icon.innerHTML = `<path d="M8 5v14l11-7z"/>`;
+      }
+    }
+
+    // Header & Toolbar Interactions
+    function handleBack() {
+      showToast('Back to Folders');
+    }
+
+    function toggleHeaderMenu(e) {
+      e.stopPropagation();
+      document.getElementById('header-dropdown').classList.toggle('hidden');
+    }
+
+    function triggerMenuAction(label) {
+      document.getElementById('header-dropdown').classList.add('hidden');
+      if (label === 'Sort by') {
+        toggleSortOrder();
+      } else {
+        showToast(label);
+      }
+    }
+
+    function toggleSortOrder() {
+      isReversed = !isReversed;
+      renderVideoList();
+      showToast(isReversed ? 'Sorted: Reverse order' : 'Sorted: Default order');
+    }
+
+    function toggleCompactDensity() {
+      isCompact = !isCompact;
+      renderVideoList();
+      showToast(isCompact ? 'Compact list spacing' : 'Standard list spacing');
+    }
+
+    // Row 3-Dot Bottom Sheet
+    function openRowSheet(e, id) {
+      e.stopPropagation();
+      selectedSheetEpisode = episodes.find(ep => ep.id === id);
+      if (!selectedSheetEpisode) return;
+      document.getElementById('sheet-filename').textContent = selectedSheetEpisode.title;
+      document.getElementById('row-sheet').classList.remove('hidden');
+    }
+
+    function closeRowSheet() {
+      document.getElementById('row-sheet').classList.add('hidden');
+    }
+
+    function sheetAction(action) {
+      closeRowSheet();
+      if (!selectedSheetEpisode) return;
+      if (action === 'Play') {
+        handleEpisodeClick(selectedSheetEpisode.id);
+      } else {
+        showToast(`${action}: ${selectedSheetEpisode.title.slice(0, 24)}...`);
+      }
+    }
+
+    // Toast Notification
+    let toastTimer;
+    function showToast(msg) {
+      const toast = document.getElementById('toast');
+      toast.textContent = msg;
+      toast.classList.remove('opacity-0');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => {
+        toast.classList.add('opacity-0');
+      }, 1800);
+    }
+
+    // Close header dropdown when tapping outside
+    document.addEventListener('click', () => {
+      document.getElementById('header-dropdown').classList.add('hidden');
+    });
+
+    // Initialize on load
+    window.onload = () => {
+      renderVideoList();
+    };
+  </script>
+</body>
+</html>

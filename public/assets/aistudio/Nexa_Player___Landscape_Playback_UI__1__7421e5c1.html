@@ -1,0 +1,1186 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <title>Nexa Player — Landscape Playback UI</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts: Roboto & Inter -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Roboto:wght@400;500;700&display=swap" rel="stylesheet">
+
+    <style>
+        body {
+            font-family: 'Roboto', 'Inter', sans-serif;
+        }
+
+        /* Crisp White Range Slider matching screenshot (4px track, 22px thumb) */
+        input[type="range"].player-slider {
+            -webkit-appearance: none;
+            appearance: none;
+            width: 100%;
+            height: 4px;
+            border-radius: 9999px;
+            outline: none;
+            cursor: pointer;
+            background: linear-gradient(
+                to right,
+                #FFFFFF 0%,
+                #FFFFFF var(--progress, 19.9%),
+                rgba(255, 255, 255, 0.34) var(--progress, 19.9%),
+                rgba(255, 255, 255, 0.34) 100%
+            );
+        }
+
+        input[type="range"].player-slider::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            appearance: none;
+            width: 22px;
+            height: 22px;
+            border-radius: 50%;
+            background: #FFFFFF;
+            cursor: pointer;
+            box-shadow: 0 1px 6px rgba(0, 0, 0, 0.65);
+            transition: transform 0.12s ease;
+        }
+
+        input[type="range"].player-slider::-webkit-slider-thumb:hover,
+        input[type="range"].player-slider:active::-webkit-slider-thumb {
+            transform: scale(1.14);
+        }
+
+        input[type="range"].player-slider::-moz-range-thumb {
+            width: 22px;
+            height: 22px;
+            border: none;
+            border-radius: 50%;
+            background: #FFFFFF;
+            cursor: pointer;
+            box-shadow: 0 1px 6px rgba(0, 0, 0, 0.65);
+        }
+
+        /* Subtle atmospheric cinema pan animation */
+        @keyframes cinemaPan {
+            0% { transform: scale(1.02) translate(0px, 0px); }
+            50% { transform: scale(1.07) translate(-8px, -4px); }
+            100% { transform: scale(1.02) translate(0px, 0px); }
+        }
+
+        .cinema-motion {
+            animation: cinemaPan 20s ease-in-out infinite;
+        }
+
+        .tabular-nums {
+            font-variant-numeric: tabular-nums;
+        }
+
+        .hud-layer {
+            transition: opacity 0.22s ease;
+        }
+
+        /* Ensure hidden HUD AND all its pointer-events-auto children are completely non-clickable */
+        .hud-hidden {
+            opacity: 0 !important;
+        }
+        .hud-hidden,
+        .hud-hidden * {
+            pointer-events: none !important;
+        }
+
+        /* Subtitle dynamically moves above floating icons & progress bar when HUD is visible */
+        #subtitle-layer {
+            transition: bottom 0.22s ease, opacity 0.2s ease;
+        }
+
+        /* Start Over resume prompt moves above navigation bar when HUD is visible */
+        #start-over-popup {
+            transition: bottom 0.22s ease, opacity 0.22s ease, transform 0.22s ease;
+        }
+
+        .subtitle-dragging {
+            outline: 1.5px dashed rgba(255, 255, 255, 0.55);
+            background: rgba(0, 0, 0, 0.35);
+            border-radius: 8px;
+        }
+
+        /* Straight slide-up / slide-down animation for bottom sheets */
+        .bottom-card-panel {
+            transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+        }
+
+        /* Hide scrollbar inside queue list */
+        .no-scrollbar::-webkit-scrollbar {
+            display: none;
+        }
+        .no-scrollbar {
+            -ms-overflow-style: none;
+            scrollbar-width: none;
+        }
+
+        /* Safe area padding */
+        .hud-safe-top {
+            padding-top: calc(env(safe-area-inset-top, 0px) + 22px);
+        }
+
+        .hud-safe-sides {
+            padding-left: calc(env(safe-area-inset-left, 0px) + 46px);
+            padding-right: calc(env(safe-area-inset-right, 0px) + 64px);
+        }
+
+        @media (max-width: 767px) {
+            .hud-safe-sides {
+                padding-left: calc(env(safe-area-inset-left, 0px) + 32px);
+                padding-right: calc(env(safe-area-inset-right, 0px) + 52px);
+            }
+        }
+
+        /* Force true Landscape orientation even when viewed on a Portrait mobile screen */
+        @media (max-width: 767px) and (orientation: portrait) {
+            body {
+                padding: 0 !important;
+                overflow: hidden !important;
+            }
+            #player-viewport {
+                position: fixed !important;
+                top: 50% !important;
+                left: 50% !important;
+                width: 100vh !important;
+                height: 100vw !important;
+                max-width: none !important;
+                min-height: 0 !important;
+                aspect-ratio: auto !important;
+                border-radius: 0 !important;
+                border: none !important;
+                transform: translate(-50%, -50%) rotate(90deg) !important;
+                transform-origin: center center !important;
+            }
+        }
+    </style>
+</head>
+<body class="bg-[#07090C] text-white antialiased min-h-screen flex flex-col items-center justify-center p-2 sm:p-5 select-none overflow-hidden">
+
+    <!-- Landscape Player Viewport -->
+    <div id="player-viewport" class="relative w-full max-w-[920px] aspect-[20/9] min-h-[340px] sm:min-h-[415px] bg-[#0B0E11] rounded-2xl sm:rounded-[24px] border border-[#1E242E] sm:border-[4px] sm:border-[#1B2028] overflow-hidden shadow-[0_28px_70px_rgba(0,0,0,0.9)]">
+
+        <!-- 1. CINEMATIC VIDEO CANVAS -->
+        <div id="video-surface" onclick="handleCanvasTap(event)" class="absolute inset-0 cursor-pointer overflow-hidden bg-[#0F171E]">
+            <div id="video-scene" class="w-full h-full cinema-motion relative transition-transform duration-300">
+                <svg class="w-full h-full object-cover" viewBox="0 0 1200 540" preserveAspectRatio="xMidYMid slice">
+                    <defs>
+                        <radialGradient id="amberGlow" cx="6%" cy="46%" r="55%">
+                            <stop offset="0%" stop-color="#F7B267" stop-opacity="0.95"/>
+                            <stop offset="38%" stop-color="#B96827" stop-opacity="0.65"/>
+                            <stop offset="100%" stop-color="#141C24" stop-opacity="0"/>
+                        </radialGradient>
+                        <radialGradient id="tealHaze" cx="56%" cy="64%" r="48%">
+                            <stop offset="0%" stop-color="#276E84" stop-opacity="0.55"/>
+                            <stop offset="100%" stop-color="#0B1118" stop-opacity="0"/>
+                        </radialGradient>
+                        <linearGradient id="skyBg" x1="0%" y1="0%" x2="100%" y2="100%">
+                            <stop offset="0%" stop-color="#53371E"/>
+                            <stop offset="45%" stop-color="#1C2229"/>
+                            <stop offset="100%" stop-color="#0A1017"/>
+                        </linearGradient>
+                    </defs>
+
+                    <rect width="1200" height="540" fill="url(#skyBg)"/>
+                    <rect width="1200" height="540" fill="url(#amberGlow)"/>
+                    <rect width="1200" height="540" fill="url(#tealHaze)"/>
+
+                    <g opacity="0.72">
+                        <polygon points="280,0 440,0 240,540 90,540" fill="#181716"/>
+                        <polygon points="460,0 590,0 380,540 270,540" fill="#11161C"/>
+                        <polygon points="680,0 890,0 710,540 530,540" fill="#0D141B"/>
+                        <polygon points="940,0 1180,0 1050,540 830,540" fill="#0A1016"/>
+                    </g>
+
+                    <g stroke="#2F3B47" stroke-width="2" opacity="0.55">
+                        <line x1="340" y1="0" x2="160" y2="540"/>
+                        <line x1="390" y1="0" x2="210" y2="540"/>
+                        <line x1="510" y1="0" x2="330" y2="540"/>
+                        <line x1="760" y1="0" x2="590" y2="540"/>
+                        <line x1="820" y1="0" x2="650" y2="540"/>
+                    </g>
+
+                    <g fill="#F3C677" opacity="0.55">
+                        <rect x="405" y="130" width="4" height="10" transform="rotate(18 405 130)"/>
+                        <rect x="440" y="185" width="4" height="12" transform="rotate(18 440 185)"/>
+                        <rect x="480" y="240" width="5" height="9" transform="rotate(18 480 240)"/>
+                        <rect x="335" y="290" width="4" height="14" transform="rotate(18 335 290)"/>
+                        <rect x="855" y="80" width="12" height="55" rx="2" fill="#E6BE6A" opacity="0.45" transform="rotate(16 855 80)"/>
+                        <rect x="875" y="155" width="10" height="45" rx="2" fill="#63B4D1" opacity="0.35" transform="rotate(16 875 155)"/>
+                    </g>
+                </svg>
+            </div>
+
+            <!-- Interactive Subtitle Overlay -->
+            <div id="subtitle-layer" class="pointer-events-none absolute inset-x-0 bottom-[45%] flex justify-center px-6 z-30">
+                <p 
+                    id="subtitle-text" 
+                    title="Long-press to drag • Pinch or scroll to zoom"
+                    class="pointer-events-auto cursor-grab active:cursor-grabbing touch-none px-2.5 py-1 text-white text-[17px] sm:text-[21px] font-bold tracking-normal text-center transition-colors duration-150"
+                    style="text-shadow: 0 2px 4px rgba(0,0,0,0.95), 0 0 10px rgba(0,0,0,0.85);"
+                >
+                    Then why are we the ones who are leaving?
+                </p>
+            </div>
+        </div>
+
+        <!-- 2. LOCK OVERLAY BUTTON -->
+        <button 
+            id="unlock-btn"
+            onclick="toggleScreenLock(event)"
+            aria-label="Unlock screen"
+            class="hidden absolute bottom-6 left-10 z-40 w-12 h-12 rounded-full bg-[#161C24]/85 border border-white/15 text-white flex items-center justify-center shadow-lg active:scale-95 transition-transform"
+        >
+            <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="4" y="11" width="16" height="10" rx="2.5"/>
+                <path d="M8 11V7a4 4 0 0 1 8 0v4"/>
+                <circle cx="12" cy="16" r="1.4" fill="currentColor" stroke="none"/>
+            </svg>
+        </button>
+
+        <!-- 2B. INTERACTIVE START OVER POP-UP (Shown when resuming a previously played video) -->
+        <div
+            id="start-over-popup"
+            onmouseenter="pauseStartOverTimer()"
+            onmouseleave="resumeStartOverTimer()"
+            ontouchstart="pauseStartOverTimer()"
+            class="hidden opacity-0 pointer-events-none absolute left-[32px] sm:left-[46px] bottom-[136px] sm:bottom-[150px] z-30 flex items-center bg-[#161C24]/92 backdrop-blur-md border border-white/15 rounded-full shadow-[0_10px_28px_rgba(0,0,0,0.65)] overflow-hidden"
+        >
+            <button
+                id="start-over-btn"
+                onclick="handleStartOver(event)"
+                class="flex items-center gap-2 pl-3.5 pr-2.5 py-2 text-white text-[13px] sm:text-[13.5px] font-medium hover:bg-white/10 active:scale-95 transition-all whitespace-nowrap cursor-pointer"
+            >
+                <svg class="w-4 h-4 text-[#4A89F3] shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M3 12a9 9 0 1 0 3-6.7L3 8"/>
+                    <path d="M3 3v5h5"/>
+                </svg>
+                <span>Start over</span>
+                <span id="resume-time-badge" class="text-[11px] text-white/55 tabular-nums font-normal">from 12:17</span>
+            </button>
+            <button
+                id="resume-settings-btn"
+                onclick="openBottomSheet('resume', event)"
+                aria-label="Resume settings"
+                title="Resume settings"
+                class="px-2.5 py-2 text-white hover:bg-white/10 active:scale-90 transition-all flex items-center justify-center border-l border-white/10 cursor-pointer"
+            >
+                <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                    <line x1="3" y1="8" x2="6" y2="8"/>
+                    <circle cx="9" cy="8" r="2.6"/>
+                    <line x1="11.6" y1="8" x2="21" y2="8"/>
+                    <line x1="3" y1="16" x2="12.4" y2="16"/>
+                    <circle cx="15" cy="16" r="2.6"/>
+                    <line x1="17.6" y1="16" x2="21" y2="16"/>
+                </svg>
+            </button>
+            <button
+                id="dismiss-start-over-btn"
+                onclick="dismissStartOver(event)"
+                aria-label="Dismiss Start over"
+                title="Dismiss"
+                class="pr-3 pl-2 py-2 text-white/55 hover:text-white hover:bg-white/10 active:scale-90 transition-all flex items-center justify-center border-l border-white/10 cursor-pointer"
+            >
+                <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                    <line x1="18" y1="6" x2="6" y2="18"/>
+                    <line x1="6" y1="6" x2="18" y2="18"/>
+                </svg>
+            </button>
+        </div>
+
+        <!-- 3. MAIN LANDSCAPE PLAYER CONTROLS HUD -->
+        <div id="controls-hud" class="hud-layer pointer-events-none absolute inset-0 flex flex-col justify-between z-20">
+
+            <!-- TOP SECTION -->
+            <div class="bg-gradient-to-b from-black/55 via-black/20 to-transparent hud-safe-top pb-6 hud-safe-sides">
+                
+                <!-- Centered Top Filename -->
+                <div class="w-full flex justify-center mb-1.5">
+                    <h1 id="header-video-title" class="text-[12.5px] sm:text-[14px] font-normal text-white/75 tracking-wide truncate max-w-[82%] text-center">
+                        Blade.Runner.2099.S01E02.1080p.WEB-DL.Hindi.5.1-English.5.1.ESub.x264-HDHub4u.Ms.mkv
+                    </h1>
+                </div>
+
+                <!-- Left & Right Header Icons Row -->
+                <div class="pointer-events-auto flex items-center justify-between">
+                    <div class="flex items-center gap-6 text-white">
+                        <button onclick="showToast('Returning to folder')" aria-label="Back" class="p-1 rounded-full hover:bg-white/10 active:scale-95 transition-all">
+                            <svg class="w-[24px] h-[24px] sm:w-[26px] sm:h-[26px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                                <line x1="19" y1="12" x2="5" y2="12"/>
+                                <polyline points="12 19 5 12 12 5"/>
+                            </svg>
+                        </button>
+
+                        <button onclick="openBottomSheet('queue', event)" aria-label="Playing Queue" title="Playing Queue" class="p-1 rounded-full hover:bg-white/10 active:scale-95 transition-all">
+                            <svg class="w-[24px] h-[24px] sm:w-[26px] sm:h-[26px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                                <line x1="3" y1="6.5" x2="17" y2="6.5"/>
+                                <line x1="3" y1="11.5" x2="17" y2="11.5"/>
+                                <line x1="3" y1="16.5" x2="11" y2="16.5"/>
+                                <polygon points="15 13.5 21 17 15 20.5 15 13.5" fill="currentColor" stroke="none"/>
+                            </svg>
+                        </button>
+                    </div>
+
+                    <div class="flex items-center gap-6 sm:gap-7 text-white">
+                        <button onclick="showToast('Screenshot Saved')" aria-label="Screenshot" title="Screenshot" class="p-1 rounded-full hover:bg-white/10 active:scale-95 transition-all">
+                            <svg class="w-[24px] h-[24px] sm:w-[26px] sm:h-[26px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/>
+                                <circle cx="12" cy="13" r="4"/>
+                            </svg>
+                        </button>
+
+                        <button id="mute-btn" onclick="toggleMute()" aria-label="Mute" title="Mute / Unmute" class="p-1 rounded-full hover:bg-white/10 active:scale-95 transition-all">
+                            <svg id="muted-icon" class="w-[24px] h-[24px] sm:w-[26px] sm:h-[26px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/>
+                                <line x1="22" y1="9" x2="16" y2="15"/>
+                                <line x1="16" y1="9" x2="22" y2="15"/>
+                            </svg>
+                            <svg id="unmuted-icon" class="hidden w-[24px] h-[24px] sm:w-[26px] sm:h-[26px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/>
+                                <path d="M15.54 8.46a5 5 0 0 1 0 7.07"/>
+                                <path d="M19.07 4.93a10 10 0 0 1 0 14.14"/>
+                            </svg>
+                        </button>
+
+                        <button onclick="showToast('Orientation: Landscape')" aria-label="Rotate screen" title="Rotate Screen" class="p-1 rounded-full hover:bg-white/10 active:scale-95 transition-all">
+                            <svg class="w-[24px] h-[24px] sm:w-[26px] sm:h-[26px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                                <rect x="7" y="4" width="10" height="16" rx="2" transform="rotate(-35 12 12)"/>
+                                <path d="M19.5 8.5a8 8 0 0 0-3-4.5"/>
+                                <path d="M4.5 15.5a8 8 0 0 0 3 4.5"/>
+                            </svg>
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- BOTTOM SECTION -->
+            <div class="bg-gradient-to-t from-black/80 via-black/35 to-transparent pt-6 pb-4 sm:pb-5 hud-safe-sides">
+
+                <!-- 6 Floating Icons Row on the Right -->
+                <div class="pointer-events-auto flex items-center justify-end gap-6 sm:gap-8 mb-7 sm:mb-9 text-white">
+                    <button onclick="openBottomSheet('audio', event)" aria-label="Audio Track" title="Audio Track" class="p-1 rounded-full hover:bg-white/10 active:scale-95 transition-all">
+                        <svg class="w-[24px] h-[24px] sm:w-[25px] sm:h-[25px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+                            <circle cx="8.5" cy="17.5" r="3"/>
+                            <path d="M11.5 17.5V4.5l5.5 2.5v3l-5.5-2.2"/>
+                        </svg>
+                    </button>
+
+                    <button onclick="openBottomSheet('subtitles', event)" aria-label="Subtitles" title="Subtitles (CC)" class="p-1 rounded-full hover:bg-white/10 active:scale-95 transition-all">
+                        <svg class="w-[24px] h-[24px] sm:w-[26px] sm:h-[26px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                            <rect x="2.5" y="4.5" width="19" height="15" rx="3"/>
+                            <text x="12" y="15" text-anchor="middle" fill="currentColor" stroke="none" font-size="8.6" font-weight="700" font-family="Roboto, sans-serif" letter-spacing="0.4">CC</text>
+                        </svg>
+                    </button>
+
+                    <button onclick="showToast('Background Audio Play')" aria-label="Audio Only" title="Background Audio" class="p-1 rounded-full hover:bg-white/10 active:scale-95 transition-all">
+                        <svg class="w-[24px] h-[24px] sm:w-[25px] sm:h-[25px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+                            <path d="M3 18v-6a9 9 0 0 1 18 0v6"/>
+                            <path d="M21 19a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3zM3 19a2 2 0 0 0 2 2h1a2 2 0 0 0 2-2v-3a2 2 0 0 0-2-2H3z"/>
+                        </svg>
+                    </button>
+
+                    <button onclick="showToast('Picture-in-Picture (PiP)')" aria-label="Picture in Picture" title="Picture-in-Picture" class="p-1 rounded-full hover:bg-white/10 active:scale-95 transition-all">
+                        <svg class="w-[24px] h-[24px] sm:w-[25px] sm:h-[25px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                            <rect x="2.5" y="4.5" width="19" height="15" rx="2"/>
+                            <rect x="11.5" y="11.5" width="7.5" height="5.5" rx="1" fill="currentColor" stroke="none"/>
+                            <polyline points="6.5 8 9.5 11"/>
+                            <polyline points="9.5 8 9.5 11 6.5 11"/>
+                        </svg>
+                    </button>
+
+                    <button onclick="openBottomSheet('speed', event)" aria-label="Playback Speed" title="Playback Speed" class="p-1 rounded-full hover:bg-white/10 active:scale-95 transition-all">
+                        <svg class="w-[25px] h-[25px] sm:w-[26px] sm:h-[26px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                            <path d="M4.2 17.8A9.2 9.2 0 1 1 19.8 17.8"/>
+                            <line x1="5.2" y1="18.2" x2="18.8" y2="18.2"/>
+                            <line x1="12" y1="5.4" x2="12" y2="7" stroke-width="1.8"/>
+                            <line x1="6.8" y1="9.2" x2="8" y2="10.2" stroke-width="1.8"/>
+                            <line x1="17.2" y1="9.2" x2="16" y2="10.2" stroke-width="1.8"/>
+                            <circle cx="12" cy="14.5" r="1.6" fill="currentColor" stroke="none"/>
+                            <line x1="12" y1="14.5" x2="15.8" y2="10.5" stroke-width="2.1"/>
+                        </svg>
+                    </button>
+
+                    <!-- 6. Playback Tools (Opens empty Playback Tools bottom sheet matching Audio card) -->
+                    <button onclick="openBottomSheet('tools', event)" aria-label="Playback Tools" title="Playback Tools" class="p-1 rounded-full hover:bg-white/10 active:scale-95 transition-all">
+                        <svg class="w-[25px] h-[25px] sm:w-[26px] sm:h-[26px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                            <path d="M20.5 12a8.5 8.5 0 1 0-8.5 8.5"/>
+                            <polygon points="9.5 8.5 15.5 12 9.5 15.5 9.5 8.5" fill="currentColor" stroke="none"/>
+                            <circle cx="18.2" cy="18.2" r="2.2"/>
+                            <path d="M18.2 14.6v1.2M18.2 20.6v1.2M14.6 18.2h1.2M20.6 18.2h1.2M15.6 15.6l.9.9M19.9 19.9l.9.9M20.8 15.6l-.9.9M16.5 19.9l-.9.9" stroke-width="1.7"/>
+                        </svg>
+                    </button>
+                </div>
+
+                <!-- White Seek / Progress Bar -->
+                <div class="pointer-events-auto w-full flex items-center mb-2">
+                    <input 
+                        id="seek-slider"
+                        type="range" 
+                        min="0" 
+                        max="3701" 
+                        value="737"
+                        oninput="handleSeek(this.value)"
+                        aria-label="Video progress"
+                        class="player-slider"
+                    >
+                </div>
+
+                <!-- Timestamps Row -->
+                <div class="flex items-center justify-between text-[13.5px] sm:text-[15px] text-white/70 tabular-nums mb-1">
+                    <span id="current-time">12:17</span>
+                    <span id="total-time">1:01:41</span>
+                </div>
+
+                <!-- Centered 3-Segment Translucent Bottom Pill Dock -->
+                <div class="pointer-events-auto flex justify-center -mt-1.5">
+                    <div class="inline-flex items-center h-[56px] sm:h-[62px] bg-[#161C24]/78 backdrop-blur-md border border-white/10 rounded-[20px] shadow-2xl overflow-hidden">
+                        
+                        <button onclick="toggleScreenLock(event)" aria-label="Lock screen" title="Lock Controls" class="h-full px-5 sm:px-7 text-white hover:bg-white/10 active:scale-95 transition-all border-r border-white/10 flex items-center justify-center">
+                            <svg class="w-[23px] h-[23px] sm:w-[25px] sm:h-[25px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                <rect x="4" y="11" width="16" height="10" rx="2.5"/>
+                                <path d="M8 11V7a4 4 0 0 1 8 0v4"/>
+                                <circle cx="12" cy="16" r="1.4" fill="currentColor" stroke="none"/>
+                            </svg>
+                        </button>
+
+                        <div class="h-full flex items-center gap-6 sm:gap-11 px-6 sm:px-11 border-r border-white/10">
+                            <button onclick="skipSeconds(-10)" aria-label="Rewind 10 seconds" title="Rewind 10s" class="p-1 text-white hover:bg-white/10 rounded-full active:scale-90 transition-all flex items-center justify-center">
+                                <svg class="w-[23px] h-[23px] sm:w-[25px] sm:h-[25px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                    <path d="M3 12a9 9 0 1 0 3-6.7L3 8"/>
+                                    <path d="M3 3v5h5"/>
+                                    <text x="12" y="15" text-anchor="middle" fill="currentColor" stroke="none" font-size="7.8" font-weight="700" font-family="Roboto, sans-serif">10</text>
+                                </svg>
+                            </button>
+
+                            <button onclick="showToast('Previous: S01E01')" aria-label="Previous video" title="Previous" class="p-1 text-white hover:bg-white/10 rounded-full active:scale-90 transition-all">
+                                <svg class="w-[21px] h-[21px] sm:w-[23px] sm:h-[23px] fill-current" viewBox="0 0 24 24">
+                                    <path d="M6 6h2v12H6zm3.5 6l8.5 6V6z"/>
+                                </svg>
+                            </button>
+
+                            <button id="play-pause-btn" onclick="togglePlayPause()" aria-label="Play or Pause" title="Play / Pause" class="p-1 text-white hover:bg-white/10 rounded-full active:scale-90 transition-all">
+                                <svg id="play-icon" class="w-[27px] h-[27px] sm:w-[30px] sm:h-[30px] fill-current" viewBox="0 0 24 24">
+                                    <path d="M8 5v14l11-7z"/>
+                                </svg>
+                                <svg id="pause-icon" class="hidden w-[27px] h-[27px] sm:w-[30px] sm:h-[30px] fill-current" viewBox="0 0 24 24">
+                                    <path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/>
+                                </svg>
+                            </button>
+
+                            <button onclick="showToast('Next: S01E03')" aria-label="Next video" title="Next" class="p-1 text-white hover:bg-white/10 rounded-full active:scale-90 transition-all">
+                                <svg class="w-[21px] h-[21px] sm:w-[23px] sm:h-[23px] fill-current" viewBox="0 0 24 24">
+                                    <path d="M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z"/>
+                                </svg>
+                            </button>
+
+                            <button onclick="skipSeconds(10)" aria-label="Forward 10 seconds" title="Forward 10s" class="p-1 text-white hover:bg-white/10 rounded-full active:scale-90 transition-all flex items-center justify-center">
+                                <svg class="w-[23px] h-[23px] sm:w-[25px] sm:h-[25px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                    <path d="M21 12a9 9 0 1 1-3-6.7L21 8"/>
+                                    <path d="M21 3v5h-5"/>
+                                    <text x="12" y="15" text-anchor="middle" fill="currentColor" stroke="none" font-size="7.8" font-weight="700" font-family="Roboto, sans-serif">10</text>
+                                </svg>
+                            </button>
+                        </div>
+
+                        <button onclick="cycleAspectRatio()" aria-label="Aspect ratio" title="Aspect Ratio" class="h-full px-5 sm:px-7 text-white hover:bg-white/10 active:scale-95 transition-all flex items-center justify-center">
+                            <svg class="w-[23px] h-[23px] sm:w-[25px] sm:h-[25px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+                                <path d="M4 8V5a1 1 0 0 1 1-1h3"/>
+                                <path d="M16 4h3a1 1 0 0 1 1 1v3"/>
+                                <path d="M20 16v3a1 1 0 0 1-1 1h-3"/>
+                                <path d="M8 20H5a1 1 0 0 1-1-1v-3"/>
+                                <rect x="7.5" y="7.5" width="9" height="9" rx="1" fill="currentColor" stroke="none"/>
+                            </svg>
+                        </button>
+
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- 4. AUDIO, SUBTITLE, SPEED, PLAYING QUEUE & PLAYBACK TOOLS BOTTOM SHEET CARD -->
+        <div id="bottom-sheet-backdrop" onclick="closeBottomSheet()" class="pointer-events-none absolute inset-0 z-40 flex items-end justify-center">
+            <div 
+                id="bottom-sheet-card" 
+                onclick="event.stopPropagation()" 
+                class="bottom-card-panel translate-y-full w-[350px] sm:w-[410px] max-w-[85%] bg-[#222326] rounded-t-[24px] px-7 pt-3.5 pb-5 shadow-[0_-10px_40px_rgba(0,0,0,0.75)]"
+            >
+                <div class="w-9 h-1 rounded-full bg-white/45 mx-auto mb-3.5"></div>
+
+                <div class="flex items-center justify-between mb-4">
+                    <h3 id="sheet-title" class="text-[15px] font-normal text-white/60">Audio</h3>
+                    <div id="queue-actions" class="hidden flex items-center gap-4 text-white">
+                        <button id="repeat-btn" onclick="toggleRepeat()" aria-label="Repeat" title="Repeat" class="p-0.5 rounded hover:bg-white/10 active:scale-90 transition-all">
+                            <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                <polyline points="17 1 21 5 17 9"/>
+                                <path d="M3 11V9a4 4 0 0 1 4-4h14"/>
+                                <polyline points="7 23 3 19 7 15"/>
+                                <path d="M21 13v2a4 4 0 0 1-4 4H3"/>
+                            </svg>
+                        </button>
+                        <button id="shuffle-btn" onclick="toggleShuffle()" aria-label="Shuffle" title="Shuffle" class="p-0.5 rounded hover:bg-white/10 active:scale-90 transition-all">
+                            <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                <polyline points="16 3 21 3 21 8"/>
+                                <line x1="4" y1="20" x2="21" y2="3"/>
+                                <polyline points="21 16 21 21 16 21"/>
+                                <line x1="15" y1="15" x2="21" y2="21"/>
+                                <line x1="4" y1="4" x2="9" y2="9"/>
+                            </svg>
+                        </button>
+                    </div>
+                </div>
+
+                <div id="sheet-options" class="mb-5"></div>
+
+                <div id="sheet-footer-row" class="flex items-center justify-between pt-1">
+                    <span id="sheet-footer-label" class="text-[14px] text-white/90">Synchronization</span>
+                    <div class="flex items-center gap-4">
+                        <button onclick="adjustBottomValue(-1)" aria-label="Decrease" class="w-6 h-6 rounded-full bg-white text-[#222326] flex items-center justify-center font-bold text-base leading-none active:scale-90 transition-transform">
+                            −
+                        </button>
+                        <span id="sheet-footer-value" class="text-[13.5px] text-white/90 tabular-nums w-14 text-center">0.00s</span>
+                        <button onclick="adjustBottomValue(1)" aria-label="Increase" class="w-6 h-6 rounded-full bg-white text-[#222326] flex items-center justify-center font-bold text-base leading-none active:scale-90 transition-transform">
+                            +
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- 5. CENTER MATTE TOAST FEEDBACK -->
+        <div id="toast" class="pointer-events-none opacity-0 transition-opacity duration-150 absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 z-50 bg-[#14181F]/95 border border-[#2E3644] text-white text-xs sm:text-sm font-semibold px-4 py-2 rounded-full shadow-xl tracking-wide whitespace-nowrap">
+            Speed: 1.5X
+        </div>
+
+    </div>
+
+    <script>
+        // --- STATE ---
+        let isPlaying = false;
+        let isHudVisible = true;
+        let isLocked = false;
+        let isMuted = true;
+        let isSheetOpen = false;
+        let activeSheetType = 'audio';
+
+        let activeAudio = 'HDHub4u.Ag - English';
+        let audioSync = 0.0;
+
+        let activeSubtitle = 'English [ESub]';
+        let subtitleSync = 0.0;
+
+        let playbackSpeed = 1.0;
+
+        let isRepeat = false;
+        let isShuffle = false;
+        let activeQueueIndex = 0;
+        let resumeSetting = 'Always resume playback';
+
+        const queueItems = [
+            {
+                title: 'Blade.Runner.2099.S01E02.1080p.WEB-DL.Hindi.5.1-English.5.1.ESub.x264-HDHub4u.Ms.mkv',
+                duration: '1:01:41',
+                totalSeconds: 3701,
+                savedSeconds: 737, // 12:17 previously watched
+                tint: 'from-amber-700 via-orange-900 to-zinc-900'
+            },
+            {
+                title: 'Blade.Runner.2099.S01E03.1080p.WEB-DL.Hindi.5.1-English.5.1.ESub.x264-HDHub4u.Ms.mkv',
+                duration: '54:20',
+                totalSeconds: 3260,
+                savedSeconds: 1125, // 18:45 previously watched
+                tint: 'from-cyan-900 via-slate-800 to-zinc-900'
+            }
+        ];
+
+        const aspectRatios = ['Fit to Screen', 'Stretch', '100% Original', 'Crop'];
+        let aspectIndex = 0;
+
+        let totalSeconds = queueItems[0].totalSeconds; // 1:01:41
+        let currentSeconds = queueItems[0].savedSeconds;  // 12:17
+        let playbackInterval = null;
+        let toastTimeout = null;
+        let startOverTimeout = null;
+        let startOverHideAnimTimeout = null;
+        let isStartOverActive = false;
+
+        // --- SUBTITLE LONG-PRESS DRAG & PINCH-TO-ZOOM ---
+        const subTextEl = document.getElementById('subtitle-text');
+        let subOffsetX = 0;
+        let subOffsetY = 0;
+        let subScale = 1.0;
+
+        let longPressTimer = null;
+        let isDraggingSub = false;
+        let wasSubGesture = false;
+        let dragStartPointer = { x: 0, y: 0 };
+        let dragStartOffset = { x: 0, y: 0 };
+
+        let pinchStartDist = null;
+        let pinchStartScale = 1.0;
+
+        function applySubtitleTransform() {
+            subTextEl.style.transform = `translate(${subOffsetX}px, ${subOffsetY}px) scale(${subScale})`;
+        }
+
+        function getLandscapeDelta(x1, y1, x2, y2) {
+            const isPortraitRotated = window.innerWidth <= 767 && window.innerHeight > window.innerWidth;
+            return isPortraitRotated
+                ? { dx: y2 - y1, dy: x1 - x2 }
+                : { dx: x2 - x1, dy: y2 - y1 };
+        }
+
+        subTextEl.addEventListener('pointerdown', (e) => {
+            if (isLocked) return;
+            e.stopPropagation();
+            wasSubGesture = false;
+            dragStartPointer = { x: e.clientX, y: e.clientY };
+            dragStartOffset = { x: subOffsetX, y: subOffsetY };
+
+            clearTimeout(longPressTimer);
+            longPressTimer = setTimeout(() => {
+                isDraggingSub = true;
+                wasSubGesture = true;
+                subTextEl.classList.add('subtitle-dragging');
+                showToast('Drag subtitle anywhere');
+            }, 320);
+        });
+
+        window.addEventListener('pointermove', (e) => {
+            if (!isDraggingSub && longPressTimer) {
+                const moved = Math.hypot(e.clientX - dragStartPointer.x, e.clientY - dragStartPointer.y);
+                if (moved > 10) clearTimeout(longPressTimer);
+                return;
+            }
+            if (!isDraggingSub) return;
+
+            const delta = getLandscapeDelta(dragStartPointer.x, dragStartPointer.y, e.clientX, e.clientY);
+            subOffsetX = dragStartOffset.x + delta.dx;
+            subOffsetY = dragStartOffset.y + delta.dy;
+            applySubtitleTransform();
+        });
+
+        window.addEventListener('pointerup', () => {
+            clearTimeout(longPressTimer);
+            longPressTimer = null;
+            if (isDraggingSub) {
+                isDraggingSub = false;
+                subTextEl.classList.remove('subtitle-dragging');
+            }
+        });
+
+        subTextEl.addEventListener('click', (e) => {
+            if (wasSubGesture) {
+                e.stopPropagation();
+                wasSubGesture = false;
+            }
+        });
+
+        subTextEl.addEventListener('touchstart', (e) => {
+            if (e.touches.length === 2) {
+                e.stopPropagation();
+                clearTimeout(longPressTimer);
+                isDraggingSub = false;
+                wasSubGesture = true;
+                const dx = e.touches[0].clientX - e.touches[1].clientX;
+                const dy = e.touches[0].clientY - e.touches[1].clientY;
+                pinchStartDist = Math.hypot(dx, dy);
+                pinchStartScale = subScale;
+            }
+        }, { passive: true });
+
+        subTextEl.addEventListener('touchmove', (e) => {
+            if (e.touches.length === 2 && pinchStartDist) {
+                e.preventDefault();
+                e.stopPropagation();
+                const dx = e.touches[0].clientX - e.touches[1].clientX;
+                const dy = e.touches[0].clientY - e.touches[1].clientY;
+                const dist = Math.hypot(dx, dy);
+                subScale = Math.max(0.6, Math.min(2.4, pinchStartScale * (dist / pinchStartDist)));
+                applySubtitleTransform();
+                showToast(`Subtitle Size: ${Math.round(subScale * 100)}%`);
+            }
+        }, { passive: false });
+
+        subTextEl.addEventListener('touchend', (e) => {
+            if (e.touches.length < 2) {
+                pinchStartDist = null;
+            }
+        });
+
+        subTextEl.addEventListener('wheel', (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            const step = e.deltaY < 0 ? 0.08 : -0.08;
+            subScale = Math.max(0.6, Math.min(2.4, Math.round((subScale + step) * 100) / 100));
+            applySubtitleTransform();
+            showToast(`Subtitle Size: ${Math.round(subScale * 100)}%`);
+        }, { passive: false });
+
+        function updateSubtitlePosition() {
+            const subLayer = document.getElementById('subtitle-layer');
+            if (isHudVisible) {
+                subLayer.classList.remove('bottom-[7%]');
+                subLayer.classList.add('bottom-[45%]');
+            } else {
+                subLayer.classList.remove('bottom-[45%]');
+                subLayer.classList.add('bottom-[7%]');
+            }
+        }
+
+        function updateStartOverPosition() {
+            const popup = document.getElementById('start-over-popup');
+            if (!popup) return;
+            if (isHudVisible) {
+                popup.classList.remove('bottom-12', 'sm:bottom-14');
+                popup.classList.add('bottom-[136px]', 'sm:bottom-[150px]');
+            } else {
+                popup.classList.remove('bottom-[136px]', 'sm:bottom-[150px]');
+                popup.classList.add('bottom-12', 'sm:bottom-14');
+            }
+
+            if (isStartOverActive && !isLocked && !isSheetOpen) {
+                popup.classList.remove('opacity-0', 'pointer-events-none');
+                popup.classList.add('opacity-100', 'pointer-events-auto');
+            } else if (isStartOverActive) {
+                popup.classList.remove('opacity-100', 'pointer-events-auto');
+                popup.classList.add('opacity-0', 'pointer-events-none');
+            }
+        }
+
+        function showStartOverPopup(resumedFromSec) {
+            const popup = document.getElementById('start-over-popup');
+            const badge = document.getElementById('resume-time-badge');
+            if (!popup || !badge) return;
+
+            clearTimeout(startOverTimeout);
+            clearTimeout(startOverHideAnimTimeout);
+
+            badge.textContent = `from ${formatTime(resumedFromSec)}`;
+            isStartOverActive = true;
+            popup.classList.remove('hidden');
+            updateStartOverPosition();
+
+            requestAnimationFrame(() => {
+                if (!isLocked && !isSheetOpen && isStartOverActive) {
+                    popup.classList.remove('opacity-0', 'pointer-events-none');
+                    popup.classList.add('opacity-100', 'pointer-events-auto');
+                }
+            });
+
+            resumeStartOverTimer();
+        }
+
+        function pauseStartOverTimer() {
+            clearTimeout(startOverTimeout);
+        }
+
+        function resumeStartOverTimer() {
+            if (!isStartOverActive) return;
+            clearTimeout(startOverTimeout);
+            startOverTimeout = setTimeout(() => {
+                hideStartOverPopup();
+            }, 5000);
+        }
+
+        function hideStartOverPopup() {
+            const popup = document.getElementById('start-over-popup');
+            if (!popup) return;
+            clearTimeout(startOverTimeout);
+            clearTimeout(startOverHideAnimTimeout);
+            isStartOverActive = false;
+            popup.classList.remove('opacity-100', 'pointer-events-auto');
+            popup.classList.add('opacity-0', 'pointer-events-none');
+            startOverHideAnimTimeout = setTimeout(() => {
+                if (!isStartOverActive) {
+                    popup.classList.add('hidden');
+                }
+            }, 220);
+        }
+
+        function handleStartOver(e) {
+            if (e) e.stopPropagation();
+            handleSeek(0);
+            queueItems[activeQueueIndex].savedSeconds = 0;
+            if (!isPlaying) {
+                startPlayback();
+            }
+            hideStartOverPopup();
+            showToast('Started over from 00:00');
+        }
+
+        function dismissStartOver(e) {
+            if (e) e.stopPropagation();
+            hideStartOverPopup();
+        }
+
+        function showToast(msg) {
+            const toast = document.getElementById('toast');
+            toast.textContent = msg;
+            toast.classList.remove('opacity-0');
+            toast.classList.add('opacity-100');
+            clearTimeout(toastTimeout);
+            toastTimeout = setTimeout(() => {
+                toast.classList.remove('opacity-100');
+                toast.classList.add('opacity-0');
+            }, 1400);
+        }
+
+        function formatTime(sec) {
+            const h = Math.floor(sec / 3600);
+            const m = Math.floor((sec % 3600) / 60);
+            const s = Math.floor(sec % 60);
+            if (h > 0) {
+                return `${h}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+            }
+            return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+        }
+
+        function handleSeek(val) {
+            currentSeconds = Math.max(0, Math.min(totalSeconds, Number(val)));
+            queueItems[activeQueueIndex].savedSeconds = currentSeconds;
+            document.getElementById('current-time').textContent = formatTime(currentSeconds);
+            const pct = totalSeconds > 0 ? (currentSeconds / totalSeconds) * 100 : 0;
+            const slider = document.getElementById('seek-slider');
+            slider.value = currentSeconds;
+            slider.style.setProperty('--progress', `${pct}%`);
+        }
+
+        function skipSeconds(delta) {
+            handleSeek(currentSeconds + delta);
+            showToast(delta > 0 ? `+${delta}s` : `${delta}s`);
+        }
+
+        function startPlayback() {
+            isPlaying = true;
+            const playIcon = document.getElementById('play-icon');
+            const pauseIcon = document.getElementById('pause-icon');
+            playIcon.classList.add('hidden');
+            pauseIcon.classList.remove('hidden');
+            clearInterval(playbackInterval);
+            playbackInterval = setInterval(() => {
+                if (currentSeconds < totalSeconds) {
+                    handleSeek(currentSeconds + 1);
+                } else {
+                    pausePlayback();
+                }
+            }, 1000);
+        }
+
+        function pausePlayback() {
+            isPlaying = false;
+            const playIcon = document.getElementById('play-icon');
+            const pauseIcon = document.getElementById('pause-icon');
+            pauseIcon.classList.add('hidden');
+            playIcon.classList.remove('hidden');
+            clearInterval(playbackInterval);
+        }
+
+        function togglePlayPause() {
+            if (isPlaying) {
+                pausePlayback();
+            } else {
+                startPlayback();
+            }
+        }
+
+        function toggleMute() {
+            isMuted = !isMuted;
+            document.getElementById('muted-icon').classList.toggle('hidden', !isMuted);
+            document.getElementById('unmuted-icon').classList.toggle('hidden', isMuted);
+            showToast(isMuted ? 'Sound: Muted' : 'Sound: Unmuted');
+        }
+
+        function handleCanvasTap(e) {
+            if (isSheetOpen) {
+                closeBottomSheet();
+                return;
+            }
+            if (isLocked) {
+                document.getElementById('unlock-btn').classList.remove('hidden');
+                return;
+            }
+            const hud = document.getElementById('controls-hud');
+            isHudVisible = !isHudVisible;
+            hud.classList.toggle('hud-hidden', !isHudVisible);
+            updateSubtitlePosition();
+            updateStartOverPosition();
+        }
+
+        function toggleScreenLock(e) {
+            e.stopPropagation();
+            isLocked = !isLocked;
+            const hud = document.getElementById('controls-hud');
+            const unlockBtn = document.getElementById('unlock-btn');
+
+            if (isLocked) {
+                isHudVisible = false;
+                hud.classList.add('hud-hidden');
+                unlockBtn.classList.remove('hidden');
+                showToast('Screen Locked');
+            } else {
+                isHudVisible = true;
+                hud.classList.remove('hud-hidden');
+                unlockBtn.classList.add('hidden');
+                showToast('Screen Unlocked');
+            }
+            updateSubtitlePosition();
+            updateStartOverPosition();
+        }
+
+        function cycleAspectRatio() {
+            aspectIndex = (aspectIndex + 1) % aspectRatios.length;
+            showToast(`Aspect: ${aspectRatios[aspectIndex]}`);
+        }
+
+        // --- BOTTOM SHEET CARD (Audio, Subtitle, Speed, Playing Queue, Empty Playback Tools) ---
+        function openBottomSheet(type, e) {
+            if (e) e.stopPropagation();
+            activeSheetType = type;
+            isSheetOpen = true;
+
+            isHudVisible = false;
+            document.getElementById('controls-hud').classList.add('hud-hidden');
+            updateSubtitlePosition();
+            updateStartOverPosition();
+
+            renderBottomSheet();
+
+            const backdrop = document.getElementById('bottom-sheet-backdrop');
+            const card = document.getElementById('bottom-sheet-card');
+            backdrop.classList.remove('pointer-events-none');
+            backdrop.classList.add('pointer-events-auto');
+
+            requestAnimationFrame(() => {
+                card.classList.remove('translate-y-full');
+                card.classList.add('translate-y-0');
+            });
+        }
+
+        function closeBottomSheet() {
+            isSheetOpen = false;
+            const backdrop = document.getElementById('bottom-sheet-backdrop');
+            const card = document.getElementById('bottom-sheet-card');
+
+            card.classList.remove('translate-y-0');
+            card.classList.add('translate-y-full');
+            backdrop.classList.remove('pointer-events-auto');
+            backdrop.classList.add('pointer-events-none');
+
+            isHudVisible = false;
+            document.getElementById('controls-hud').classList.add('hud-hidden');
+            updateSubtitlePosition();
+            updateStartOverPosition();
+        }
+
+        function renderBottomSheet() {
+            const titleEl = document.getElementById('sheet-title');
+            const optionsEl = document.getElementById('sheet-options');
+            const footerRowEl = document.getElementById('sheet-footer-row');
+            const footerLabelEl = document.getElementById('sheet-footer-label');
+            const footerValueEl = document.getElementById('sheet-footer-value');
+            const queueActionsEl = document.getElementById('queue-actions');
+
+            if (activeSheetType === 'tools') {
+                titleEl.textContent = 'Playback tools';
+                queueActionsEl.classList.add('hidden');
+                footerRowEl.classList.add('hidden');
+                optionsEl.className = 'h-[135px]';
+                optionsEl.innerHTML = '';
+                return;
+            }
+
+            if (activeSheetType === 'queue') {
+                titleEl.textContent = 'Playing queue';
+                queueActionsEl.classList.remove('hidden');
+                footerRowEl.classList.add('hidden');
+                optionsEl.className = 'space-y-3 max-h-[155px] overflow-y-auto no-scrollbar mb-1';
+
+                document.getElementById('repeat-btn').classList.toggle('text-[#4A89F3]', isRepeat);
+                document.getElementById('shuffle-btn').classList.toggle('text-[#4A89F3]', isShuffle);
+
+                optionsEl.innerHTML = queueItems.map((item, idx) => {
+                    const isActive = idx === activeQueueIndex;
+                    return `
+                        <button onclick="selectQueueItem(${idx})" class="w-full flex items-center gap-3.5 text-left active:opacity-80 transition-opacity">
+                            <div class="w-[106px] h-[60px] rounded-[10px] bg-gradient-to-br ${item.tint} shrink-0 overflow-hidden relative border border-white/10">
+                                <div class="absolute inset-0 bg-gradient-to-t from-black/50 via-transparent to-transparent"></div>
+                            </div>
+                            <div class="min-w-0 flex-1">
+                                <p class="text-[12.5px] font-normal leading-snug line-clamp-2 ${isActive ? 'text-[#4A89F3]' : 'text-white/90'}">
+                                    ${item.title}
+                                </p>
+                                <p class="text-[11.5px] mt-1 tabular-nums ${isActive ? 'text-[#4A89F3]' : 'text-white/55'}">
+                                    ${item.duration}
+                                </p>
+                            </div>
+                        </button>
+                    `;
+                }).join('');
+                return;
+            }
+
+            if (activeSheetType === 'resume') {
+                titleEl.textContent = 'Resume';
+                queueActionsEl.classList.add('hidden');
+                footerRowEl.classList.add('hidden');
+                optionsEl.className = 'space-y-3.5 mb-2';
+
+                const resumeOptions = [
+                    'Ask every time',
+                    'Always resume playback',
+                    'Always start over'
+                ];
+                optionsEl.innerHTML = resumeOptions.map(opt => {
+                    const selected = resumeSetting === opt;
+                    return renderRadioRow(opt, selected, `selectResumeSetting('${opt}')`);
+                }).join('');
+                return;
+            }
+
+            queueActionsEl.classList.add('hidden');
+            footerRowEl.classList.remove('hidden');
+
+            if (activeSheetType === 'audio') {
+                titleEl.textContent = 'Audio';
+                footerLabelEl.textContent = 'Synchronization';
+                footerValueEl.textContent = `${audioSync.toFixed(2)}s`;
+                optionsEl.className = 'space-y-3.5 mb-5';
+
+                const options = ['Disable', 'HDHub4u.Ag - Hindi', 'HDHub4u.Ag - English'];
+                optionsEl.innerHTML = options.map(opt => {
+                    const selected = activeAudio === opt;
+                    return renderRadioRow(opt, selected, `selectAudioTrack('${opt}')`);
+                }).join('');
+            } else if (activeSheetType === 'subtitles') {
+                titleEl.textContent = 'Subtitle';
+                footerLabelEl.textContent = 'Synchronization';
+                footerValueEl.textContent = `${subtitleSync.toFixed(2)}s`;
+                optionsEl.className = 'space-y-3.5 mb-5';
+
+                const options = ['Disable', 'English [ESub]', 'Hindi (SRT)'];
+                optionsEl.innerHTML = options.map(opt => {
+                    const selected = activeSubtitle === opt;
+                    return renderRadioRow(opt, selected, `selectSubtitleTrack('${opt}')`);
+                }).join('');
+            } else {
+                titleEl.textContent = 'Playback Speed';
+                footerLabelEl.textContent = 'Custom Speed';
+                footerValueEl.textContent = `${playbackSpeed.toFixed(2)}x`;
+                optionsEl.className = 'grid grid-cols-2 gap-x-4 gap-y-3 mb-5';
+
+                const speedPresets = [0.5, 0.75, 1.0, 1.25, 1.5, 2.0];
+                optionsEl.innerHTML = speedPresets.map(val => {
+                    const selected = Math.abs(playbackSpeed - val) < 0.01;
+                    const label = val === 1.0 ? '1.0x (Normal)' : `${val}x`;
+                    return renderRadioRow(label, selected, `selectSpeed(${val})`);
+                }).join('');
+            }
+        }
+
+        function renderRadioRow(label, selected, onClickAttr) {
+            return `
+                <button onclick="${onClickAttr}" class="w-full flex items-center gap-3.5 text-left py-1 active:opacity-80 transition-opacity">
+                    <span class="w-5 h-5 rounded-full flex items-center justify-center shrink-0 ${selected ? 'border-2 border-[#4A89F3]' : 'border-2 border-white/55'}">
+                        ${selected ? '<span class="w-2.5 h-2.5 rounded-full bg-[#4A89F3]"></span>' : ''}
+                    </span>
+                    <span class="text-[14.5px] font-normal text-white/95 truncate">${label}</span>
+                </button>
+            `;
+        }
+
+        function selectResumeSetting(opt) {
+            resumeSetting = opt;
+            renderBottomSheet();
+            showToast(`Resume: ${opt}`);
+        }
+
+        function openVideoAtIndex(idx) {
+            activeQueueIndex = idx;
+            const item = queueItems[idx];
+            totalSeconds = item.totalSeconds;
+            const slider = document.getElementById('seek-slider');
+            slider.max = totalSeconds;
+
+            document.getElementById('header-video-title').textContent = item.title;
+            document.getElementById('total-time').textContent = item.duration;
+
+            const savedPos = item.savedSeconds || 0;
+
+            if (resumeSetting === 'Always start over') {
+                handleSeek(0);
+                startPlayback();
+                hideStartOverPopup();
+                return;
+            }
+
+            handleSeek(savedPos);
+            startPlayback();
+
+            // Show Start over pop-up only when video actually resumed from a saved position and is playing
+            if (savedPos > 0 && isPlaying) {
+                showStartOverPopup(savedPos);
+            } else {
+                hideStartOverPopup();
+            }
+        }
+
+        function selectQueueItem(idx) {
+            openVideoAtIndex(idx);
+            renderBottomSheet();
+        }
+
+        function toggleRepeat() {
+            isRepeat = !isRepeat;
+            renderBottomSheet();
+        }
+
+        function toggleShuffle() {
+            isShuffle = !isShuffle;
+            renderBottomSheet();
+        }
+
+        function selectAudioTrack(opt) {
+            activeAudio = opt;
+            renderBottomSheet();
+        }
+
+        function selectSubtitleTrack(opt) {
+            activeSubtitle = opt;
+            const subLayer = document.getElementById('subtitle-layer');
+
+            if (opt === 'Disable') {
+                subLayer.classList.add('hidden');
+            } else {
+                subLayer.classList.remove('hidden');
+                subTextEl.textContent = opt.startsWith('Hindi') ? 'उसने क्या कहा?' : 'Then why are we the ones who are leaving?';
+            }
+            renderBottomSheet();
+        }
+
+        function selectSpeed(val) {
+            playbackSpeed = val;
+            renderBottomSheet();
+        }
+
+        function adjustBottomValue(dir) {
+            if (activeSheetType === 'audio') {
+                audioSync = Math.round((audioSync + dir * 0.1) * 100) / 100;
+                document.getElementById('sheet-footer-value').textContent = `${audioSync.toFixed(2)}s`;
+            } else if (activeSheetType === 'subtitles') {
+                subtitleSync = Math.round((subtitleSync + dir * 0.1) * 100) / 100;
+                document.getElementById('sheet-footer-value').textContent = `${subtitleSync.toFixed(2)}s`;
+            } else {
+                playbackSpeed = Math.max(0.25, Math.min(4.0, Math.round((playbackSpeed + dir * 0.05) * 100) / 100));
+                renderBottomSheet();
+            }
+        }
+
+        // Resume previously watched video on open and display the Start over pop-up
+        openVideoAtIndex(0);
+    </script>
+</body>
+</html>

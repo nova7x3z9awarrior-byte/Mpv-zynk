@@ -1,0 +1,603 @@
+<?xml version="1.0" encoding="utf-8"?>
+<RelativeLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/vaultRoot"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="#0F0F0F">
+
+    <!-- Top Header: Back arrow on PIN screen, full title + info once unlocked -->
+    <LinearLayout
+        android:id="@+id/vaultTopBar"
+        android:layout_width="match_parent"
+        android:layout_height="56dp"
+        android:background="#0F0F0F"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingHorizontal="20dp">
+
+        <ImageView
+            android:id="@+id/btnVaultBack"
+            android:layout_width="38dp"
+            android:layout_height="38dp"
+            android:layout_marginStart="-8dp"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:contentDescription="@string/cd_back"
+            android:padding="8dp"
+            android:src="@drawable/ic_back"
+            app:tint="#F8F8F8" />
+
+        <TextView
+            android:id="@+id/tvVaultTitle"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="8dp"
+            android:layout_weight="1"
+            android:ellipsize="end"
+            android:fontFamily="@font/inter"
+            android:maxLines="1"
+            android:text="Private Vault"
+            android:textColor="#F8F8F8"
+            android:textSize="21sp"
+            android:textStyle="bold"
+            android:visibility="gone" />
+
+        <ImageView
+            android:id="@+id/btnVaultSelectAll"
+            android:layout_width="38dp"
+            android:layout_height="38dp"
+            android:layout_marginEnd="4dp"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:contentDescription="Select all"
+            android:padding="8dp"
+            android:src="@drawable/ic_sel_all"
+            android:visibility="gone"
+            app:tint="#F8F8F8" />
+
+        <ImageView
+            android:id="@+id/btnVaultSearch"
+            android:layout_width="38dp"
+            android:layout_height="38dp"
+            android:layout_marginEnd="4dp"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:contentDescription="Search vault"
+            android:padding="8dp"
+            android:src="@drawable/ic_search"
+            android:visibility="gone"
+            app:tint="#F8F8F8" />
+
+        <ImageView
+            android:id="@+id/btnVaultInfo"
+            android:layout_width="38dp"
+            android:layout_height="38dp"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:contentDescription="Info"
+            android:padding="8dp"
+            android:src="@drawable/ic_info"
+            android:visibility="gone"
+            app:tint="#F8F8F8" />
+    </LinearLayout>
+
+    <LinearLayout
+        android:id="@+id/vaultSearchDrawerContainer"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_below="@id/vaultTopBar"
+        android:paddingHorizontal="20dp"
+        android:paddingTop="2dp"
+        android:paddingBottom="10dp"
+        android:visibility="gone">
+
+        <LinearLayout
+            android:id="@+id/vaultSearchPill"
+            android:layout_width="match_parent"
+            android:layout_height="44dp"
+            android:background="@drawable/bg_search_flat"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingHorizontal="14dp">
+
+            <ImageView
+                android:id="@+id/ivVaultSearchDrawerIcon"
+                android:layout_width="18dp"
+                android:layout_height="18dp"
+                android:contentDescription="@null"
+                android:src="@drawable/ic_search"
+                app:tint="@color/nexa_text_secondary" />
+
+            <EditText
+                android:id="@+id/etVaultSearch"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_marginStart="10dp"
+                android:layout_weight="1"
+                android:background="@android:color/transparent"
+                android:fontFamily="@font/inter"
+                android:hint="Search private videos..."
+                android:imeOptions="actionSearch"
+                android:inputType="text"
+                android:singleLine="true"
+                android:textColor="@color/nexa_text_primary"
+                android:textColorHint="@color/nexa_text_secondary"
+                android:textSize="14sp" />
+
+            <TextView
+                android:id="@+id/btnClearVaultSearch"
+                android:layout_width="24dp"
+                android:layout_height="24dp"
+                android:gravity="center"
+                android:text="✕"
+                android:textColor="@color/nexa_text_primary"
+                android:textSize="11sp"
+                android:textStyle="bold"
+                android:visibility="gone" />
+        </LinearLayout>
+    </LinearLayout>
+
+    <View
+        android:id="@+id/vaultHeaderDivider"
+        android:layout_width="match_parent"
+        android:layout_height="1dp"
+        android:layout_below="@id/vaultSearchDrawerContainer"
+        android:background="#242424"
+        android:visibility="gone" />
+
+    <!-- Hidden native numeric EditText to trigger mobile numeric keyboard -->
+    <EditText
+        android:id="@+id/etHiddenPin"
+        android:layout_width="1dp"
+        android:layout_height="1dp"
+        android:alpha="0"
+        android:background="@android:color/transparent"
+        android:cursorVisible="false"
+        android:focusable="true"
+        android:focusableInTouchMode="true"
+        android:imeOptions="actionDone"
+        android:inputType="number"
+        android:maxLength="4"
+        android:textColor="@android:color/transparent" />
+
+    <!-- Lock Screen PIN View -->
+    <ScrollView
+        android:id="@+id/pinArea"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:layout_below="@id/vaultTopBar"
+        android:fillViewport="true">
+
+        <LinearLayout
+            android:id="@+id/pinClickArea"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center_horizontal"
+            android:orientation="vertical"
+            android:paddingHorizontal="24dp"
+            android:paddingTop="84dp"
+            android:paddingBottom="28dp">
+
+            <FrameLayout
+                android:id="@+id/vaultHeroBadge"
+                android:layout_width="64dp"
+                android:layout_height="64dp">
+
+                <ImageView
+                    android:id="@+id/ivVaultHero"
+                    android:layout_width="28dp"
+                    android:layout_height="28dp"
+                    android:layout_gravity="center"
+                    android:contentDescription="@null"
+                    android:src="@drawable/ic_vault"
+                    app:tint="#FF4D1A" />
+            </FrameLayout>
+
+            <TextView
+                android:id="@+id/tvPinPrompt"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="18dp"
+                android:fontFamily="@font/inter"
+                android:text="Enter your PIN"
+                android:textColor="#F8F8F8"
+                android:textSize="20sp"
+                android:textStyle="bold" />
+
+            <!-- 4 PIN Slots -->
+            <LinearLayout
+                android:id="@+id/pinBoxes"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="28dp"
+                android:orientation="horizontal">
+
+                <TextView
+                    android:id="@+id/pinBox1"
+                    android:layout_width="54dp"
+                    android:layout_height="54dp"
+                    android:layout_marginHorizontal="6dp"
+                    android:fontFamily="@font/inter"
+                    android:gravity="center"
+                    android:textColor="#F8F8F8"
+                    android:textSize="22sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/pinBox2"
+                    android:layout_width="54dp"
+                    android:layout_height="54dp"
+                    android:layout_marginHorizontal="6dp"
+                    android:fontFamily="@font/inter"
+                    android:gravity="center"
+                    android:textColor="#F8F8F8"
+                    android:textSize="22sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/pinBox3"
+                    android:layout_width="54dp"
+                    android:layout_height="54dp"
+                    android:layout_marginHorizontal="6dp"
+                    android:fontFamily="@font/inter"
+                    android:gravity="center"
+                    android:textColor="#F8F8F8"
+                    android:textSize="22sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/pinBox4"
+                    android:layout_width="54dp"
+                    android:layout_height="54dp"
+                    android:layout_marginHorizontal="6dp"
+                    android:fontFamily="@font/inter"
+                    android:gravity="center"
+                    android:textColor="#F8F8F8"
+                    android:textSize="22sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
+
+            <TextView
+                android:id="@+id/tvPinStatus"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="14dp"
+                android:fontFamily="@font/inter"
+                android:gravity="center"
+                android:text=""
+                android:textColor="#EF4444"
+                android:textSize="13sp"
+                android:textStyle="bold"
+                android:visibility="gone" />
+
+            <!-- Clickable Fingerprint Button directly below PIN slots -->
+            <ImageView
+                android:id="@+id/btnBiometricPin"
+                android:layout_width="52dp"
+                android:layout_height="52dp"
+                android:layout_marginTop="20dp"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:contentDescription="Unlock with fingerprint"
+                android:padding="10dp"
+                android:src="@drawable/ic_fingerprint"
+                android:visibility="gone"
+                app:tint="#FF4D1A" />
+
+            <TextView
+                android:id="@+id/btnForgotPin"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:background="?attr/selectableItemBackground"
+                android:fontFamily="@font/inter"
+                android:paddingHorizontal="12dp"
+                android:paddingVertical="8dp"
+                android:text="Forgot PIN? Use Recovery"
+                android:textColor="#FF4D1A"
+                android:textSize="13sp"
+                android:textStyle="bold"
+                android:visibility="gone" />
+        </LinearLayout>
+    </ScrollView>
+
+    <RelativeLayout
+        android:id="@+id/vaultContentArea"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:layout_below="@id/vaultHeaderDivider"
+        android:background="#0F0F0F"
+        android:visibility="gone">
+
+        <LinearLayout
+            android:id="@+id/vaultSubBarBlock"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical">
+
+            <LinearLayout
+                android:id="@+id/vaultSubFilterBar"
+                android:layout_width="match_parent"
+                android:layout_height="44dp"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingHorizontal="20dp">
+
+                <LinearLayout
+                    android:id="@+id/btnVaultViewDropdown"
+                    android:layout_width="wrap_content"
+                    android:layout_height="match_parent"
+                    android:background="?attr/selectableItemBackgroundBorderless"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:paddingEnd="10dp"
+                    android:visibility="gone">
+
+                    <TextView
+                        android:id="@+id/tvVaultViewDrop"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:fontFamily="@font/inter"
+                        android:text="All Videos"
+                        android:textColor="@color/nexa_text_primary"
+                        android:textSize="14sp" />
+
+                    <ImageView
+                        android:id="@+id/ivVaultViewChevron"
+                        android:layout_width="15dp"
+                        android:layout_height="15dp"
+                        android:layout_marginStart="6dp"
+                        android:contentDescription="@null"
+                        android:src="@drawable/ic_chevron_down_html"
+                        app:tint="@color/nexa_text_primary" />
+                </LinearLayout>
+
+                <TextView
+                    android:id="@+id/tvVaultCountSummary"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:ellipsize="end"
+                    android:fontFamily="@font/inter"
+                    android:maxLines="1"
+                    android:text="0 videos"
+                    android:textColor="@color/nexa_text_secondary"
+                    android:textSize="13sp"
+                    android:visibility="visible" />
+
+                <LinearLayout
+                    android:id="@+id/btnVaultSort"
+                    android:layout_width="wrap_content"
+                    android:layout_height="match_parent"
+                    android:background="?attr/selectableItemBackgroundBorderless"
+                    android:contentDescription="Sort"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:paddingStart="10dp">
+
+                    <ImageView
+                        android:id="@+id/ivVaultSortIcon"
+                        android:layout_width="15dp"
+                        android:layout_height="15dp"
+                        android:contentDescription="@null"
+                        android:src="@drawable/ic_sort"
+                        app:tint="@color/nexa_text_secondary" />
+
+                    <TextView
+                        android:id="@+id/tvVaultSortLabel"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="6dp"
+                        android:fontFamily="@font/inter"
+                        android:text="Sort: Name"
+                        android:textColor="@color/nexa_text_secondary"
+                        android:textSize="13.5sp" />
+                </LinearLayout>
+            </LinearLayout>
+
+            <View
+                android:id="@+id/vaultSubBarDivider"
+                android:layout_width="match_parent"
+                android:layout_height="1dp"
+                android:layout_marginHorizontal="20dp"
+                android:background="@color/nexa_divider" />
+        </LinearLayout>
+
+        <TextView
+            android:id="@+id/tvVaultEmpty"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_below="@id/vaultSubBarBlock"
+            android:layout_centerHorizontal="true"
+            android:layout_marginTop="96dp"
+            android:fontFamily="@font/inter"
+            android:text="No private videos yet"
+            android:textColor="#9E9EA4"
+            android:textSize="14.5sp"
+            android:visibility="gone" />
+
+        <androidx.recyclerview.widget.RecyclerView
+            android:id="@+id/vaultRecycler"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:layout_below="@id/vaultSubBarBlock"
+            android:clipToPadding="false"
+            android:paddingStart="0dp"
+            android:paddingTop="4dp"
+            android:paddingEnd="0dp"
+            android:paddingBottom="96dp" />
+
+        <androidx.appcompat.widget.AppCompatButton
+            android:id="@+id/btnConfirmEncrypt"
+            android:layout_width="match_parent"
+            android:layout_height="48dp"
+            android:layout_alignParentBottom="true"
+            android:layout_marginHorizontal="20dp"
+            android:layout_marginBottom="20dp"
+            android:background="@drawable/bg_btn_blue"
+            android:elevation="6dp"
+            android:fontFamily="@font/inter"
+            android:text="Move to Vault"
+            android:textAllCaps="false"
+            android:textColor="#FFFFFF"
+            android:textSize="15sp"
+            android:textStyle="bold"
+            android:visibility="gone" />
+
+        <LinearLayout
+            android:id="@+id/vaultSelectionActionBar"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_alignParentBottom="true"
+            android:background="@color/nexa_surface_elevated"
+            android:elevation="10dp"
+            android:orientation="vertical"
+            android:visibility="gone">
+
+            <View
+                android:id="@+id/vaultSelActionDivider"
+                android:layout_width="match_parent"
+                android:layout_height="1dp"
+                android:background="@color/nexa_divider" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingHorizontal="12dp"
+                android:paddingVertical="8dp">
+
+                <LinearLayout
+                    android:id="@+id/btnVaultBarSelectAll"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginHorizontal="2dp"
+                    android:layout_weight="1"
+                    android:background="@drawable/bg_sel_action_ripple"
+                    android:clickable="true"
+                    android:contentDescription="Select all"
+                    android:focusable="true"
+                    android:gravity="center"
+                    android:minHeight="48dp"
+                    android:orientation="vertical"
+                    android:paddingVertical="6dp">
+
+                    <ImageView
+                        android:id="@+id/ivVaultBarSelectAll"
+                        android:layout_width="18dp"
+                        android:layout_height="18dp"
+                        android:contentDescription="@null"
+                        android:scaleType="fitCenter"
+                        android:src="@drawable/ic_sel_all"
+                        app:tint="@color/nexa_text_primary" />
+
+                    <TextView
+                        android:id="@+id/tvVaultBarSelectAll"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp"
+                        android:fontFamily="@font/inter"
+                        android:includeFontPadding="false"
+                        android:maxLines="1"
+                        android:text="All"
+                        android:textColor="@color/nexa_text_secondary"
+                        android:textSize="10.5sp" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:id="@+id/btnVaultBarRestore"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginHorizontal="2dp"
+                    android:layout_weight="1"
+                    android:background="@drawable/bg_sel_action_ripple"
+                    android:clickable="true"
+                    android:contentDescription="Unlock and restore"
+                    android:focusable="true"
+                    android:gravity="center"
+                    android:minHeight="48dp"
+                    android:orientation="vertical"
+                    android:paddingVertical="6dp">
+
+                    <ImageView
+                        android:id="@+id/ivVaultBarRestore"
+                        android:layout_width="18dp"
+                        android:layout_height="18dp"
+                        android:contentDescription="@null"
+                        android:scaleType="fitCenter"
+                        android:src="@drawable/ic_vault"
+                        app:tint="@color/nexa_text_primary" />
+
+                    <TextView
+                        android:id="@+id/tvVaultBarRestore"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp"
+                        android:fontFamily="@font/inter"
+                        android:includeFontPadding="false"
+                        android:maxLines="1"
+                        android:text="Restore"
+                        android:textColor="@color/nexa_text_secondary"
+                        android:textSize="10.5sp" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:id="@+id/btnVaultBarDelete"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginHorizontal="2dp"
+                    android:layout_weight="1"
+                    android:background="@drawable/bg_sel_action_ripple"
+                    android:clickable="true"
+                    android:contentDescription="Delete permanently"
+                    android:focusable="true"
+                    android:gravity="center"
+                    android:minHeight="48dp"
+                    android:orientation="vertical"
+                    android:paddingVertical="6dp">
+
+                    <ImageView
+                        android:id="@+id/ivVaultBarDelete"
+                        android:layout_width="18dp"
+                        android:layout_height="18dp"
+                        android:contentDescription="@null"
+                        android:scaleType="fitCenter"
+                        android:src="@drawable/ic_sel_delete"
+                        app:tint="#EF4444" />
+
+                    <TextView
+                        android:id="@+id/tvVaultBarDelete"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp"
+                        android:fontFamily="@font/inter"
+                        android:includeFontPadding="false"
+                        android:maxLines="1"
+                        android:text="Delete"
+                        android:textColor="#EF4444"
+                        android:textSize="10.5sp" />
+                </LinearLayout>
+            </LinearLayout>
+        </LinearLayout>
+
+        <FrameLayout
+            android:id="@+id/fabVaultAdd"
+            android:layout_width="52dp"
+            android:layout_height="52dp"
+            android:layout_alignParentEnd="true"
+            android:layout_alignParentBottom="true"
+            android:layout_margin="20dp"
+            android:clickable="true"
+            android:contentDescription="Lock videos"
+            android:elevation="6dp"
+            android:focusable="true">
+
+            <ImageView
+                android:layout_width="22dp"
+                android:layout_height="22dp"
+                android:layout_gravity="center"
+                android:contentDescription="@null"
+                android:src="@drawable/ic_add"
+                app:tint="#FFFFFF" />
+        </FrameLayout>
+    </RelativeLayout>
+</RelativeLayout>

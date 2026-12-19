@@ -1,0 +1,943 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <title>Nexa Player — Portrait Video Player UI</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts: Roboto & Inter -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Roboto:wght@400;500;700&display=swap" rel="stylesheet">
+
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Roboto', 'Inter', 'sans-serif'],
+                    },
+                    colors: {
+                        nexa: {
+                            bg: '#101318',
+                            surface: '#161A20',
+                            pill: '#1A1F27',
+                            border: '#2D3440',
+                            blue: '#398bff',
+                            blueHover: '#2979eb',
+                            textMain: '#F1F3F4',
+                            textMuted: '#9AA0A6',
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+
+    <style>
+        /* Custom Range Slider matching Nexa Player's exact #398bff blue track & thumb */
+        input[type="range"].nexa-slider {
+            -webkit-appearance: none;
+            appearance: none;
+            width: 100%;
+            height: 3.5px;
+            border-radius: 9999px;
+            outline: none;
+            cursor: pointer;
+            background: linear-gradient(
+                to right,
+                #398bff 0%,
+                #398bff var(--progress, 56.3%),
+                rgba(255, 255, 255, 0.28) var(--progress, 56.3%),
+                rgba(255, 255, 255, 0.28) 100%
+            );
+        }
+
+        input[type="range"].nexa-slider::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            appearance: none;
+            width: 14px;
+            height: 14px;
+            border-radius: 50%;
+            background: #398bff;
+            cursor: pointer;
+            box-shadow: 0 1px 4px rgba(0, 0, 0, 0.65);
+            transition: transform 0.12s ease;
+        }
+
+        input[type="range"].nexa-slider::-webkit-slider-thumb:hover,
+        input[type="range"].nexa-slider:active::-webkit-slider-thumb {
+            transform: scale(1.22);
+        }
+
+        input[type="range"].nexa-slider::-moz-range-thumb {
+            width: 14px;
+            height: 14px;
+            border: none;
+            border-radius: 50%;
+            background: #398bff;
+            cursor: pointer;
+            box-shadow: 0 1px 4px rgba(0, 0, 0, 0.65);
+        }
+
+        /* Subtle atmospheric cinema pan animation for the simulated film backdrop */
+        @keyframes cinemaPan {
+            0% { transform: scale(1.03) translate(0px, 0px); }
+            50% { transform: scale(1.08) translate(-8px, -4px); }
+            100% { transform: scale(1.03) translate(0px, 0px); }
+        }
+
+        .cinema-motion {
+            animation: cinemaPan 18s ease-in-out infinite;
+        }
+
+        /* Tabular figures for rock-steady timestamps */
+        .tabular-nums {
+            font-variant-numeric: tabular-nums;
+        }
+
+        /* Smooth overlay hide/show transition */
+        .hud-layer {
+            transition: opacity 0.22s ease, transform 0.22s ease;
+        }
+
+        .hud-hidden {
+            opacity: 0 !important;
+            pointer-events: none !important;
+        }
+
+        /* 3-dot translucent menu slide-up animation */
+        .menu-overlay {
+            transition: opacity 0.22s ease;
+        }
+
+        .menu-grid-panel {
+            transition: transform 0.26s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.22s ease;
+        }
+
+        /* Hide scrollbar for straight horizontal tools row */
+        .no-scrollbar::-webkit-scrollbar {
+            display: none;
+        }
+        .no-scrollbar {
+            -ms-overflow-style: none;
+            scrollbar-width: none;
+        }
+
+        /* Safe bottom clearance above mobile navigation buttons */
+        .safe-bottom-hud {
+            padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 52px);
+        }
+
+        .safe-bottom-menu {
+            padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 56px);
+        }
+    </style>
+</head>
+<body class="bg-[#07090C] text-nexa-textMain font-sans antialiased min-h-screen flex flex-col items-center justify-center p-0 sm:p-4 select-none overflow-hidden">
+
+    <!-- Portrait Device Frame Wrapper -->
+    <div id="player-viewport" class="relative w-full max-w-[400px] h-[100dvh] sm:h-[820px] sm:max-h-[94vh] bg-[#0B0E11] sm:rounded-[32px] sm:border-[5px] sm:border-[#1B2028] overflow-hidden shadow-[0_28px_70px_rgba(0,0,0,0.9)]">
+
+        <!-- 1. FULL-SCREEN PORTRAIT VIDEO CANVAS -->
+        <div id="video-surface" onclick="handleCanvasTap(event)" class="absolute inset-0 cursor-pointer overflow-hidden bg-[#161F1C]">
+            <!-- Atmospheric Moody Sci-Fi Corridor Illustration -->
+            <div id="video-scene" class="w-full h-full cinema-motion relative transition-transform duration-300">
+                <svg class="w-full h-full object-cover" viewBox="0 0 1200 540" preserveAspectRatio="xMidYMid slice">
+                    <defs>
+                        <linearGradient id="wallLeft" x1="0%" y1="0%" x2="100%" y2="0%">
+                            <stop offset="0%" stop-color="#1E2822"/>
+                            <stop offset="65%" stop-color="#4A5A4E"/>
+                            <stop offset="100%" stop-color="#8FA18F"/>
+                        </linearGradient>
+                        <linearGradient id="wallRight" x1="100%" y1="0%" x2="0%" y2="0%">
+                            <stop offset="0%" stop-color="#18221D"/>
+                            <stop offset="65%" stop-color="#415247"/>
+                            <stop offset="100%" stop-color="#879988"/>
+                        </linearGradient>
+                        <radialGradient id="corridorGlow" cx="50%" cy="42%" r="38%">
+                            <stop offset="0%" stop-color="#F7F8E8" stop-opacity="0.95"/>
+                            <stop offset="40%" stop-color="#B9C8B4" stop-opacity="0.55"/>
+                            <stop offset="100%" stop-color="#2D3B33" stop-opacity="0"/>
+                        </radialGradient>
+                        <linearGradient id="floorGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+                            <stop offset="0%" stop-color="#5B6158"/>
+                            <stop offset="100%" stop-color="#1E2220"/>
+                        </linearGradient>
+                    </defs>
+
+                    <rect width="1200" height="540" fill="#29352E"/>
+                    <polygon points="0,0 495,155 495,365 0,520" fill="url(#wallLeft)"/>
+                    <polygon points="1200,0 705,155 705,365 1200,520" fill="url(#wallRight)"/>
+                    <polygon points="0,0 1200,0 705,155 495,155" fill="#323F37"/>
+                    <polygon points="0,520 495,365 705,365 1200,520 1200,540 0,540" fill="url(#floorGrad)"/>
+
+                    <g stroke="#222C26" stroke-width="3" fill="none" opacity="0.65">
+                        <rect x="95" y="70" width="90" height="390"/>
+                        <rect x="240" y="108" width="70" height="310"/>
+                        <rect x="355" y="132" width="52" height="255"/>
+                        <rect x="1015" y="70" width="90" height="390"/>
+                        <rect x="890" y="108" width="70" height="310"/>
+                        <rect x="793" y="132" width="52" height="255"/>
+                        <line x1="160" y1="0" x2="525" y2="155" stroke-width="5"/>
+                        <line x1="1040" y1="0" x2="675" y2="155" stroke-width="5"/>
+                    </g>
+
+                    <rect x="495" y="155" width="210" height="210" fill="#A9B9A6"/>
+                    <path d="M555,365 L555,225 Q600,195 645,225 L645,365 Z" fill="#E9EFE2"/>
+                    <circle cx="600" cy="270" r="240" fill="url(#corridorGlow)"/>
+
+                    <line x1="600" y1="75" x2="600" y2="122" stroke="#1E2622" stroke-width="3"/>
+                    <path d="M582,125 Q600,114 618,125 Z" fill="#2A332E"/>
+                    <circle cx="600" cy="129" r="7" fill="#FFFCE6"/>
+
+                    <g opacity="0.72">
+                        <ellipse cx="578" cy="242" rx="11" ry="14" fill="#323836"/>
+                        <path d="M560,260 Q578,255 594,262 L592,355 L563,355 Z" fill="#2B3230"/>
+                        <ellipse cx="603" cy="246" rx="12" ry="15" fill="#635D53"/>
+                        <path d="M584,266 Q603,260 622,266 L626,368 L580,368 Z" fill="#8B8477"/>
+                    </g>
+                </svg>
+            </div>
+
+            <!-- Night Mode Warm Tint Overlay -->
+            <div id="night-overlay" class="hidden pointer-events-none absolute inset-0 bg-amber-950/35 mix-blend-multiply"></div>
+
+            <!-- Crisp White Subtitle Overlay (Positioned cleanly above raised progress bar) -->
+            <div id="subtitle-layer" class="pointer-events-none absolute inset-x-0 bottom-[19%] flex justify-center px-5 z-10 transition-all duration-200">
+                <p id="subtitle-text" class="text-white text-[17px] font-semibold tracking-wide text-center drop-shadow-[0_2px_4px_rgba(0,0,0,0.95)]" style="text-shadow: 0 1px 3px #000, 0 0 8px rgba(0,0,0,0.85);">
+                    What'd he say?
+                </p>
+            </div>
+        </div>
+
+        <!-- 2. LOCK OVERLAY BUTTON (Shown ONLY when screen is locked) -->
+        <button 
+            id="unlock-btn"
+            onclick="toggleScreenLock(event)"
+            aria-label="Unlock screen"
+            class="hidden absolute top-4 left-4 z-40 w-10 h-10 rounded-full bg-[#161A20]/90 border border-[#2F3744] text-nexa-blue flex items-center justify-center shadow-lg active:scale-95 transition-transform"
+        >
+            <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="3" y="11" width="18" height="11" rx="2" ry="2"/>
+                <path d="M7 11V7a5 5 0 0 1 10 0v4"/>
+            </svg>
+        </button>
+
+        <!-- 3. MAIN PORTRAIT PLAYER CONTROLS HUD -->
+        <div id="controls-hud" class="hud-layer pointer-events-none absolute inset-0 flex flex-col justify-between z-20">
+
+            <!-- TOP SECTION: Header Bar + Single-Row Horizontal Scrollable Quick-Action Tools -->
+            <div class="bg-gradient-to-b from-black/85 via-black/45 to-transparent pt-3.5 pb-6 px-3.5">
+                
+                <!-- Top Header Bar -->
+                <div class="pointer-events-auto flex items-center justify-between gap-2">
+                    <!-- Left: Back Arrow + Video Title -->
+                    <div class="flex items-center gap-2 min-w-0 flex-1">
+                        <button onclick="showToast('Returning to folder')" aria-label="Back" class="p-1.5 -ml-1 rounded-full text-white hover:bg-white/10 active:scale-95 transition-all shrink-0">
+                            <svg class="w-6 h-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">
+                                <line x1="19" y1="12" x2="5" y2="12"/>
+                                <polyline points="12 19 5 12 12 5"/>
+                            </svg>
+                        </button>
+                        <h1 class="text-[14.5px] font-medium text-white leading-snug truncate drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)]">
+                            Blade.Runner.2099.S01E05.1080p.WEB-DL.Hindi.5.1-English.5.1.ESub.x264-HDHub4u.Ms
+                        </h1>
+                    </div>
+
+                    <!-- Right: HW Decoder + 3-Dot Vertical Menu -->
+                    <div class="flex items-center gap-1.5 shrink-0 text-white">
+                        <button id="decoder-btn" onclick="cycleDecoder()" aria-label="Decoder mode" title="Switch Decoder (HW / HW+ / SW)" class="px-2 py-1 rounded-md hover:bg-white/10 active:scale-95 text-[14.5px] font-bold tracking-wide text-white transition-all">
+                            HW
+                        </button>
+
+                        <button onclick="openThreeDotMenu(event)" aria-label="More options" title="More Options" class="p-2 -mr-1 rounded-full hover:bg-white/10 active:scale-95 transition-all">
+                            <svg class="w-[21px] h-[21px] fill-current" viewBox="0 0 24 24">
+                                <path d="M12 8c1.1 0 2-.9 2-2s-.9-2-2-2-2 .9-2 2 .9 2 2 2zm0 2c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2zm0 6c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2z"/>
+                            </svg>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- STRAIGHT HORIZONTAL SCROLLABLE QUICK-ACTION ROW -->
+                <div class="mt-3 w-full overflow-x-auto no-scrollbar pointer-events-auto">
+                    <div 
+                        id="quick-drawer"
+                        class="inline-flex flex-nowrap items-center gap-3 py-1 pr-2 whitespace-nowrap touch-pan-x"
+                    >
+                        <!-- 1. Equalizer -->
+                        <button onclick="handlePillAction(event, 'Equalizer opened')" title="Equalizer" class="w-[42px] h-[42px] rounded-full bg-black/45 hover:bg-black/60 text-white flex items-center justify-center shrink-0 active:scale-95 transition-all">
+                            <svg class="w-[18px] h-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+                                <line x1="6" y1="4" x2="6" y2="20"/>
+                                <line x1="12" y1="4" x2="12" y2="20"/>
+                                <line x1="18" y1="4" x2="18" y2="20"/>
+                                <circle cx="6" cy="9" r="2" fill="currentColor"/>
+                                <circle cx="12" cy="15" r="2" fill="currentColor"/>
+                                <circle cx="18" cy="10" r="2" fill="currentColor"/>
+                            </svg>
+                        </button>
+
+                        <!-- 2. Playback Speed -->
+                        <button id="speed-btn" onclick="cycleSpeed(event)" title="Playback Speed" class="w-[42px] h-[42px] rounded-full bg-black/45 hover:bg-black/60 text-white text-[12.5px] font-bold flex items-center justify-center shrink-0 active:scale-95 transition-all">
+                            1X
+                        </button>
+
+                        <!-- 3. Screenshot -->
+                        <button onclick="takeScreenshot(event)" title="Screenshot" class="w-[42px] h-[42px] rounded-full bg-black/45 hover:bg-black/60 text-white flex items-center justify-center shrink-0 active:scale-95 transition-all">
+                            <svg class="w-[18px] h-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                <path d="M4 8V6a2 2 0 0 1 2-2h2"/>
+                                <path d="M4 16v2a2 2 0 0 0 2 2h2"/>
+                                <path d="M16 4h2a2 2 0 0 1 2 2v2"/>
+                                <path d="M16 20h2a2 2 0 0 0 2-2v-2"/>
+                                <circle cx="12" cy="12" r="3"/>
+                            </svg>
+                        </button>
+
+                        <!-- 4. Background / Audio Play -->
+                        <button onclick="handlePillAction(event, 'Background Audio Play')" title="Audio Only Mode" class="w-[42px] h-[42px] rounded-full bg-black/45 hover:bg-black/60 text-white flex items-center justify-center shrink-0 active:scale-95 transition-all">
+                            <svg class="w-[18px] h-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                <path d="M3 18v-6a9 9 0 0 1 18 0v6"/>
+                                <path d="M21 19a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3zM3 19a2 2 0 0 0 2 2h1a2 2 0 0 0 2-2v-3a2 2 0 0 0-2-2H3z"/>
+                            </svg>
+                        </button>
+
+                        <!-- 5. Screen Orientation / Rotate -->
+                        <button onclick="handlePillAction(event, 'Orientation: Portrait')" title="Rotate Screen" class="w-[42px] h-[42px] rounded-full bg-black/45 hover:bg-black/60 text-white flex items-center justify-center shrink-0 active:scale-95 transition-all">
+                            <svg class="w-[18px] h-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                                <rect x="6" y="3" width="12" height="18" rx="2" transform="rotate(-35 12 12)"/>
+                                <path d="M20 9a8 8 0 0 0-3-5"/>
+                                <path d="M4 15a8 8 0 0 0 3 5"/>
+                            </svg>
+                        </button>
+
+                        <!-- EXPANDABLE EXTRA TOOLS CONTAINER -->
+                        <div 
+                            id="drawer-extra-items"
+                            style="max-width: 0px; opacity: 0;"
+                            class="inline-flex flex-nowrap items-center gap-3 overflow-hidden transition-[max-width,opacity] duration-250 ease-out shrink-0"
+                        >
+                            <!-- Extra 1: Night Mode -->
+                            <button onclick="toggleNightMode(event)" title="Night Mode" class="w-[42px] h-[42px] rounded-full bg-black/45 hover:bg-black/60 text-white flex items-center justify-center shrink-0 active:scale-95 transition-all">
+                                <svg class="w-[17px] h-[17px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                    <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>
+                                </svg>
+                            </button>
+
+                            <!-- Extra 2: Sleep Timer -->
+                            <button onclick="handlePillAction(event, 'Sleep Timer: 30 min')" title="Sleep Timer" class="w-[42px] h-[42px] rounded-full bg-black/45 hover:bg-black/60 text-white flex items-center justify-center shrink-0 active:scale-95 transition-all">
+                                <svg class="w-[17px] h-[17px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                    <circle cx="12" cy="12" r="9"/>
+                                    <polyline points="12 7 12 12 15 14"/>
+                                </svg>
+                            </button>
+
+                            <!-- Extra 3: A-B Loop -->
+                            <button onclick="handlePillAction(event, 'A-B Loop Set')" title="A-B Repeat" class="w-[42px] h-[42px] rounded-full bg-black/45 hover:bg-black/60 text-white flex items-center justify-center shrink-0 active:scale-95 transition-all">
+                                <svg class="w-[17px] h-[17px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                    <polyline points="17 1 21 5 17 9"/>
+                                    <path d="M3 11V9a4 4 0 0 1 4-4h14"/>
+                                    <polyline points="7 23 3 19 7 15"/>
+                                    <path d="M21 13v2a4 4 0 0 1-4 4H3"/>
+                                </svg>
+                            </button>
+
+                            <!-- Extra 4: Mirror / Flip Video -->
+                            <button onclick="toggleMirrorVideo(event)" title="Mirror Video" class="w-[42px] h-[42px] rounded-full bg-black/45 hover:bg-black/60 text-white flex items-center justify-center shrink-0 active:scale-95 transition-all">
+                                <svg class="w-[17px] h-[17px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                    <path d="M12 3v18"/>
+                                    <polyline points="8 8 4 12 8 16"/>
+                                    <polyline points="16 8 20 12 16 16"/>
+                                </svg>
+                            </button>
+                        </div>
+
+                        <!-- Right-End Circular Arrow Toggle -->
+                        <button 
+                            id="drawer-arrow-btn"
+                            onclick="toggleDrawerClick(event)"
+                            aria-label="Toggle extra tools"
+                            title="Tap arrow or scroll horizontally"
+                            class="w-[32px] h-[32px] rounded-full bg-black/45 hover:bg-black/60 text-white flex items-center justify-center shrink-0 active:scale-90 transition-all duration-200"
+                        >
+                            <svg id="drawer-arrow-icon" class="w-4 h-4 transition-transform duration-250" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+                                <polyline points="9 18 15 12 9 6"/>
+                            </svg>
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- BOTTOM SECTION: Seek Progress Bar + Bottom Transport & Utility Controls (Raised well above bottom nav buttons) -->
+            <div class="bg-gradient-to-t from-black/95 via-black/65 to-transparent pt-8 safe-bottom-hud px-4">
+                
+                <!-- Seek / Progress Bar Row -->
+                <div class="pointer-events-auto flex items-center gap-3 mb-3.5">
+                    <span id="current-time" class="text-[12.5px] font-medium text-white tabular-nums shrink-0">
+                        30:25
+                    </span>
+
+                    <div class="flex-1 flex items-center">
+                        <input 
+                            id="seek-slider"
+                            type="range" 
+                            min="0" 
+                            max="3237" 
+                            value="1825"
+                            oninput="handleSeek(this.value)"
+                            aria-label="Video progress"
+                            class="nexa-slider"
+                        >
+                    </div>
+
+                    <span id="total-time" class="text-[12.5px] font-medium text-white tabular-nums shrink-0">
+                        53:57
+                    </span>
+                </div>
+
+                <!-- Bottom Transport & Utility Bar -->
+                <div class="pointer-events-auto relative flex items-center justify-between h-10 px-1">
+                    
+                    <!-- Far Left: Screen Lock Padlock -->
+                    <button onclick="toggleScreenLock(event)" aria-label="Lock screen" title="Lock Controls" class="p-2 rounded-full text-white hover:bg-white/10 active:scale-95 transition-all">
+                        <svg class="w-[21px] h-[21px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+                            <rect x="4" y="11" width="16" height="10" rx="2"/>
+                            <path d="M8 11V7a4 4 0 0 1 8 0v4"/>
+                        </svg>
+                    </button>
+
+                    <!-- Center Cluster: Previous, Play/Pause, Next -->
+                    <div class="flex items-center gap-6">
+                        <button onclick="showToast('Previous: S01E04')" aria-label="Previous video" title="Previous" class="p-2 rounded-full text-white hover:bg-white/10 active:scale-90 transition-all">
+                            <svg class="w-[24px] h-[24px] fill-current" viewBox="0 0 24 24">
+                                <path d="M6 6h2v12H6zm3.5 6l8.5 6V6z"/>
+                            </svg>
+                        </button>
+
+                        <button id="play-pause-btn" onclick="togglePlayPause()" aria-label="Play or Pause" title="Play / Pause" class="p-2 rounded-full text-white hover:bg-white/10 active:scale-90 transition-all">
+                            <svg id="play-icon" class="w-[30px] h-[30px] fill-current" viewBox="0 0 24 24">
+                                <path d="M8 5v14l11-7z"/>
+                            </svg>
+                            <svg id="pause-icon" class="hidden w-[30px] h-[30px] fill-current" viewBox="0 0 24 24">
+                                <path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/>
+                            </svg>
+                        </button>
+
+                        <button onclick="showToast('Next: S01E06')" aria-label="Next video" title="Next" class="p-2 rounded-full text-white hover:bg-white/10 active:scale-90 transition-all">
+                            <svg class="w-[24px] h-[24px] fill-current" viewBox="0 0 24 24">
+                                <path d="M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z"/>
+                            </svg>
+                        </button>
+                    </div>
+
+                    <!-- Far Right Cluster: Aspect Ratio & PiP -->
+                    <div class="flex items-center gap-2">
+                        <button onclick="cycleAspectRatio()" aria-label="Aspect ratio" title="Aspect Ratio" class="p-2 rounded-full text-white hover:bg-white/10 active:scale-95 transition-all">
+                            <svg class="w-[22px] h-[22px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                <rect x="2" y="5" width="20" height="14" rx="2"/>
+                                <rect x="6" y="7" width="12" height="10" fill="currentColor" stroke="none"/>
+                            </svg>
+                        </button>
+
+                        <button onclick="showToast('Picture-in-Picture (PiP) Mode')" aria-label="Picture in Picture" title="Picture-in-Picture" class="p-2 rounded-full text-white hover:bg-white/10 active:scale-95 transition-all">
+                            <svg class="w-[22px] h-[22px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                <rect x="2" y="4" width="20" height="16" rx="2"/>
+                                <rect x="12" y="12" width="7" height="5" rx="1" fill="currentColor" stroke="none"/>
+                                <polyline points="7 8 10 11"/>
+                                <polyline points="10 8 10 11 7 11"/>
+                            </svg>
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- 4. 3-DOT TRANSLUCENT BOTTOM GRID OVERLAY (Raised above bottom navigation buttons) -->
+        <div id="three-dot-overlay" onclick="closeThreeDotMenu()" class="menu-overlay pointer-events-none opacity-0 absolute inset-0 z-40 bg-gradient-to-t from-black/80 via-black/45 to-black/10 flex flex-col justify-end">
+            <div 
+                id="three-dot-panel" 
+                onclick="event.stopPropagation()" 
+                class="menu-grid-panel translate-y-full opacity-0 w-full px-5 pt-6 safe-bottom-menu"
+            >
+                <div class="grid grid-cols-4 gap-x-3 gap-y-5 items-start text-center">
+                    
+                    <!-- 1. Audio Track -->
+                    <button onclick="openSubSheet('audio')" class="group flex flex-col items-center gap-1.5 active:scale-95 transition-transform">
+                        <div class="w-[48px] h-[48px] rounded-full bg-black/35 group-hover:bg-black/50 border border-white/15 text-white flex items-center justify-center backdrop-blur-[2px]">
+                            <svg class="w-[21px] h-[21px] fill-current" viewBox="0 0 24 24">
+                                <path d="M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3h-6z"/>
+                            </svg>
+                        </div>
+                        <span class="text-[11.5px] font-medium text-white/95 leading-tight">Audio Track</span>
+                    </button>
+
+                    <!-- 2. Subtitle -->
+                    <button onclick="openSubSheet('subtitles')" class="group flex flex-col items-center gap-1.5 active:scale-95 transition-transform">
+                        <div class="w-[48px] h-[48px] rounded-full bg-black/35 group-hover:bg-black/50 border border-white/15 text-white flex items-center justify-center backdrop-blur-[2px]">
+                            <svg class="w-[21px] h-[21px] fill-current" viewBox="0 0 24 24">
+                                <path d="M20 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2zM4 12h4v2H4v-2zm10 6H4v-2h10v2zm6 0h-4v-2h4v2zm0-4H10v-2h10v2z"/>
+                            </svg>
+                        </div>
+                        <span class="text-[11.5px] font-medium text-white/95 leading-tight">Subtitle</span>
+                    </button>
+
+                    <!-- 3. Playing Queue -->
+                    <button onclick="menuAction('Playing Queue')" class="group flex flex-col items-center gap-1.5 active:scale-95 transition-transform">
+                        <div class="w-[48px] h-[48px] rounded-full bg-black/35 group-hover:bg-black/50 border border-white/15 text-white flex items-center justify-center backdrop-blur-[2px]">
+                            <svg class="w-[20px] h-[20px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                <line x1="4" y1="6" x2="16" y2="6"/>
+                                <line x1="4" y1="12" x2="13" y2="12"/>
+                                <line x1="4" y1="18" x2="11" y2="18"/>
+                                <polygon points="15 13 21 16.5 15 20 15 13" fill="currentColor" stroke="none"/>
+                            </svg>
+                        </div>
+                        <span class="text-[11.5px] font-medium text-white/95 leading-tight">Playing<br>Queue</span>
+                    </button>
+
+                    <!-- 4. Aspect Ratio -->
+                    <button onclick="menuActionAspect()" class="group flex flex-col items-center gap-1.5 active:scale-95 transition-transform">
+                        <div class="w-[48px] h-[48px] rounded-full bg-black/35 group-hover:bg-black/50 border border-white/15 text-white flex items-center justify-center backdrop-blur-[2px]">
+                            <svg class="w-[21px] h-[21px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                <rect x="3" y="5" width="18" height="14" rx="2"/>
+                                <rect x="11" y="9" width="8" height="8" fill="currentColor" stroke="none"/>
+                            </svg>
+                        </div>
+                        <span class="text-[11.5px] font-medium text-white/95 leading-tight">Aspect Ratio</span>
+                    </button>
+
+                    <!-- 5. Display Settings -->
+                    <button onclick="menuAction('Display Settings')" class="group flex flex-col items-center gap-1.5 active:scale-95 transition-transform">
+                        <div class="w-[48px] h-[48px] rounded-full bg-black/35 group-hover:bg-black/50 border border-white/15 text-white flex items-center justify-center backdrop-blur-[2px]">
+                            <svg class="w-[20px] h-[20px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+                                <line x1="4" y1="7" x2="20" y2="7"/>
+                                <line x1="4" y1="12" x2="20" y2="12"/>
+                                <line x1="4" y1="17" x2="20" y2="17"/>
+                                <circle cx="9" cy="7" r="2" fill="currentColor"/>
+                                <circle cx="15" cy="12" r="2" fill="currentColor"/>
+                                <circle cx="8" cy="17" r="2" fill="currentColor"/>
+                            </svg>
+                        </div>
+                        <span class="text-[11.5px] font-medium text-white/95 leading-tight">Display<br>Settings</span>
+                    </button>
+
+                    <!-- 6. Bookmark -->
+                    <button onclick="menuAction('Bookmark Added')" class="group flex flex-col items-center gap-1.5 active:scale-95 transition-transform">
+                        <div class="w-[48px] h-[48px] rounded-full bg-black/35 group-hover:bg-black/50 border border-white/15 text-white flex items-center justify-center backdrop-blur-[2px]">
+                            <svg class="w-[20px] h-[20px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                <path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/>
+                            </svg>
+                        </div>
+                        <span class="text-[11.5px] font-medium text-white/95 leading-tight">Bookmark</span>
+                    </button>
+
+                    <!-- 7. Cut -->
+                    <button onclick="menuAction('Video Cut / Trim')" class="group flex flex-col items-center gap-1.5 active:scale-95 transition-transform">
+                        <div class="w-[48px] h-[48px] rounded-full bg-black/35 group-hover:bg-black/50 border border-white/15 text-white flex items-center justify-center backdrop-blur-[2px]">
+                            <svg class="w-[20px] h-[20px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                <path d="M6 2v14a2 2 0 0 0 2 2h14"/>
+                                <path d="M18 22V8a2 2 0 0 0-2-2H2"/>
+                            </svg>
+                        </div>
+                        <span class="text-[11.5px] font-medium text-white/95 leading-tight">Cut</span>
+                    </button>
+
+                    <!-- 8. Favourite -->
+                    <button onclick="toggleFavourite()" class="group flex flex-col items-center gap-1.5 active:scale-95 transition-transform">
+                        <div class="relative w-[48px] h-[48px] rounded-full bg-black/35 group-hover:bg-black/50 border border-white/15 text-white flex items-center justify-center backdrop-blur-[2px]">
+                            <svg id="fav-icon" class="w-[20px] h-[20px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                <path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/>
+                            </svg>
+                            <span class="absolute top-0.5 right-0.5 w-2 h-2 rounded-full bg-rose-500"></span>
+                        </div>
+                        <span class="text-[11.5px] font-medium text-white/95 leading-tight">Favourite</span>
+                    </button>
+
+                    <!-- 9. Add To Playlist -->
+                    <button onclick="menuAction('Added to Playlist')" class="group flex flex-col items-center gap-1.5 active:scale-95 transition-transform">
+                        <div class="relative w-[48px] h-[48px] rounded-full bg-black/35 group-hover:bg-black/50 border border-white/15 text-white flex items-center justify-center backdrop-blur-[2px]">
+                            <svg class="w-[20px] h-[20px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                <line x1="4" y1="6" x2="16" y2="6"/>
+                                <line x1="4" y1="12" x2="14" y2="12"/>
+                                <line x1="4" y1="18" x2="10" y2="18"/>
+                                <line x1="17" y1="15" x2="17" y2="21"/>
+                                <line x1="14" y1="18" x2="20" y2="18"/>
+                            </svg>
+                            <span class="absolute top-0.5 right-0.5 w-2 h-2 rounded-full bg-rose-500"></span>
+                        </div>
+                        <span class="text-[11.5px] font-medium text-white/95 leading-tight">Add To<br>Playlist</span>
+                    </button>
+
+                    <!-- 10. Information -->
+                    <button onclick="menuAction('Media Info: 1080p x264')" class="group flex flex-col items-center gap-1.5 active:scale-95 transition-transform">
+                        <div class="w-[48px] h-[48px] rounded-full bg-black/35 group-hover:bg-black/50 border border-white/15 text-white flex items-center justify-center backdrop-blur-[2px]">
+                            <svg class="w-[20px] h-[20px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+                                <line x1="8" y1="6" x2="20" y2="6"/>
+                                <line x1="8" y1="12" x2="20" y2="12"/>
+                                <line x1="8" y1="18" x2="20" y2="18"/>
+                                <circle cx="4.5" cy="6" r="1" fill="currentColor"/>
+                                <circle cx="4.5" cy="12" r="1" fill="currentColor"/>
+                                <circle cx="4.5" cy="18" r="1" fill="currentColor"/>
+                            </svg>
+                        </div>
+                        <span class="text-[11.5px] font-medium text-white/95 leading-tight">Information</span>
+                    </button>
+
+                    <!-- 11. Share -->
+                    <button onclick="menuAction('Share Video')" class="group flex flex-col items-center gap-1.5 active:scale-95 transition-transform">
+                        <div class="w-[48px] h-[48px] rounded-full bg-black/35 group-hover:bg-black/50 border border-white/15 text-white flex items-center justify-center backdrop-blur-[2px]">
+                            <svg class="w-[20px] h-[20px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                <path d="M4 12v7a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7"/>
+                                <polyline points="16 6 12 2 8 6"/>
+                                <line x1="12" y1="2" x2="12" y2="15"/>
+                            </svg>
+                        </div>
+                        <span class="text-[11.5px] font-medium text-white/95 leading-tight">Share</span>
+                    </button>
+
+                    <!-- 12. Tutorial -->
+                    <button onclick="menuAction('Player Tutorial')" class="group flex flex-col items-center gap-1.5 active:scale-95 transition-transform">
+                        <div class="w-[48px] h-[48px] rounded-full bg-black/35 group-hover:bg-black/50 border border-white/15 text-white flex items-center justify-center backdrop-blur-[2px]">
+                            <svg class="w-[20px] h-[20px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                <path d="M9 18h6"/>
+                                <path d="M10 22h4"/>
+                                <path d="M15.09 14c.18-.98.65-1.74 1.41-2.5A4.65 4.65 0 0 0 18 8 6 6 0 0 0 6 8c0 1 .23 2.23 1.5 3.5A4.61 4.61 0 0 1 8.91 14"/>
+                            </svg>
+                        </div>
+                        <span class="text-[11.5px] font-medium text-white/95 leading-tight">Tutorial</span>
+                    </button>
+
+                    <!-- 13. More -->
+                    <button onclick="menuAction('Playback Settings')" class="group flex flex-col items-center gap-1.5 active:scale-95 transition-transform">
+                        <div class="w-[48px] h-[48px] rounded-full bg-black/35 group-hover:bg-black/50 border border-white/15 text-white flex items-center justify-center backdrop-blur-[2px]">
+                            <svg class="w-[22px] h-[22px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+                                <polyline points="9 18 15 12 9 6"/>
+                            </svg>
+                        </div>
+                        <span class="text-[11.5px] font-medium text-white/95 leading-tight">More</span>
+                    </button>
+
+                </div>
+            </div>
+        </div>
+
+        <!-- 5. AUDIO / SUBTITLE SELECTION SHEET (Also clears bottom nav buttons) -->
+        <div id="sub-sheet" onclick="closeSubSheet()" class="hidden absolute inset-0 z-50 bg-black/55 flex flex-col justify-end">
+            <div onclick="event.stopPropagation()" class="w-full bg-[#161A20]/95 backdrop-blur-md border-t border-[#2B323E] rounded-t-2xl p-4 safe-bottom-menu shadow-2xl">
+                <div class="flex items-center justify-between pb-2.5 mb-2 border-b border-[#252B36]">
+                    <h3 id="sub-sheet-title" class="text-sm font-bold text-nexa-blue">Audio Track</h3>
+                    <button onclick="closeSubSheet()" class="text-nexa-textMuted hover:text-white p-1">
+                        <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+                    </button>
+                </div>
+                <div id="sub-sheet-body" class="space-y-1.5 text-sm">
+                </div>
+            </div>
+        </div>
+
+        <!-- 6. CENTER MATTE TOAST FEEDBACK -->
+        <div id="toast" class="pointer-events-none opacity-0 transition-opacity duration-150 absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 z-50 bg-[#14181F]/95 border border-[#2E3644] text-white text-xs sm:text-sm font-semibold px-4 py-2 rounded-full shadow-xl tracking-wide whitespace-nowrap">
+            Decoder: HW+
+        </div>
+
+    </div>
+
+    <script>
+        // --- STATE ---
+        let isPlaying = false;
+        let isHudVisible = true;
+        let isLocked = false;
+        let isDrawerOpen = false;
+        let isThreeDotOpen = false;
+        let isMirrored = false;
+        let isNightMode = false;
+        let isFavourite = false;
+
+        let activeAudio = 'Hindi (5.1 Surround)';
+        let activeSubtitle = 'English [CC]';
+
+        const decoders = ['HW', 'HW+', 'SW'];
+        let decoderIndex = 0;
+
+        const speeds = ['1X', '1.25X', '1.5X', '2X', '0.75X'];
+        let speedIndex = 0;
+
+        const aspectRatios = ['Fit to Screen', 'Stretch', '100% Original', 'Crop'];
+        let aspectIndex = 0;
+
+        const totalSeconds = 3237; // 53:57
+        let currentSeconds = 1825; // 30:25
+        let playbackInterval = null;
+        let toastTimeout = null;
+
+        // --- TOAST HELPER ---
+        function showToast(msg) {
+            const toast = document.getElementById('toast');
+            toast.textContent = msg;
+            toast.classList.remove('opacity-0');
+            toast.classList.add('opacity-100');
+            clearTimeout(toastTimeout);
+            toastTimeout = setTimeout(() => {
+                toast.classList.remove('opacity-100');
+                toast.classList.add('opacity-0');
+            }, 1400);
+        }
+
+        // --- FORMAT SECONDS TO MM:SS ---
+        function formatTime(sec) {
+            const m = Math.floor(sec / 60);
+            const s = Math.floor(sec % 60);
+            return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+        }
+
+        // --- SEEK BAR LOGIC ---
+        function handleSeek(val) {
+            currentSeconds = Number(val);
+            document.getElementById('current-time').textContent = formatTime(currentSeconds);
+            const pct = (currentSeconds / totalSeconds) * 100;
+            document.getElementById('seek-slider').style.setProperty('--progress', `${pct}%`);
+        }
+
+        // --- PLAY / PAUSE TOGGLE ---
+        function togglePlayPause() {
+            isPlaying = !isPlaying;
+            const playIcon = document.getElementById('play-icon');
+            const pauseIcon = document.getElementById('pause-icon');
+
+            if (isPlaying) {
+                playIcon.classList.add('hidden');
+                pauseIcon.classList.remove('hidden');
+                playbackInterval = setInterval(() => {
+                    if (currentSeconds < totalSeconds) {
+                        currentSeconds += 1;
+                        const slider = document.getElementById('seek-slider');
+                        slider.value = currentSeconds;
+                        handleSeek(currentSeconds);
+                    }
+                }, 1000);
+            } else {
+                pauseIcon.classList.add('hidden');
+                playIcon.classList.remove('hidden');
+                clearInterval(playbackInterval);
+            }
+        }
+
+        // --- EXPANDABLE & HORIZONTALLY SCROLLABLE QUICK-ACTION DRAWER ---
+        const extraItemsEl = document.getElementById('drawer-extra-items');
+        const arrowIconEl = document.getElementById('drawer-arrow-icon');
+
+        function setDrawerState(open) {
+            isDrawerOpen = open;
+            if (open) {
+                extraItemsEl.style.maxWidth = '260px';
+                extraItemsEl.style.opacity = '1';
+                arrowIconEl.style.transform = 'rotate(180deg)';
+            } else {
+                extraItemsEl.style.maxWidth = '0px';
+                extraItemsEl.style.opacity = '0';
+                arrowIconEl.style.transform = 'rotate(0deg)';
+            }
+        }
+
+        function toggleDrawerClick(e) {
+            e.stopPropagation();
+            setDrawerState(!isDrawerOpen);
+        }
+
+        function handlePillAction(e, msg) {
+            e.stopPropagation();
+            showToast(msg);
+        }
+
+        // --- TAP ANYWHERE ON SCREEN TO HIDE ALL CONTROLS & COLLAPSE TOOLBAR ---
+        function handleCanvasTap(e) {
+            if (isThreeDotOpen) {
+                closeThreeDotMenu();
+                return;
+            }
+
+            if (isLocked) {
+                const unlockBtn = document.getElementById('unlock-btn');
+                unlockBtn.classList.remove('hidden');
+                return;
+            }
+
+            const hud = document.getElementById('controls-hud');
+
+            if (isHudVisible) {
+                if (isDrawerOpen) setDrawerState(false);
+                isHudVisible = false;
+                hud.classList.add('hud-hidden');
+            } else {
+                isHudVisible = true;
+                hud.classList.remove('hud-hidden');
+            }
+        }
+
+        // --- SCREEN LOCK TOGGLE ---
+        function toggleScreenLock(e) {
+            e.stopPropagation();
+            isLocked = !isLocked;
+            const hud = document.getElementById('controls-hud');
+            const unlockBtn = document.getElementById('unlock-btn');
+
+            if (isLocked) {
+                if (isDrawerOpen) setDrawerState(false);
+                isHudVisible = false;
+                hud.classList.add('hud-hidden');
+                unlockBtn.classList.remove('hidden');
+                showToast('Screen Locked');
+            } else {
+                isHudVisible = true;
+                hud.classList.remove('hud-hidden');
+                unlockBtn.classList.add('hidden');
+                showToast('Screen Unlocked');
+            }
+        }
+
+        // --- DECODER, SPEED, ASPECT RATIO, MIRROR, NIGHT MODE, SCREENSHOT ---
+        function cycleDecoder() {
+            decoderIndex = (decoderIndex + 1) % decoders.length;
+            const mode = decoders[decoderIndex];
+            document.getElementById('decoder-btn').textContent = mode;
+            showToast(`Decoder: ${mode}`);
+        }
+
+        function cycleSpeed(e) {
+            e.stopPropagation();
+            speedIndex = (speedIndex + 1) % speeds.length;
+            const spd = speeds[speedIndex];
+            document.getElementById('speed-btn').textContent = spd;
+            showToast(`Speed: ${spd}`);
+        }
+
+        function cycleAspectRatio() {
+            aspectIndex = (aspectIndex + 1) % aspectRatios.length;
+            showToast(`Aspect: ${aspectRatios[aspectIndex]}`);
+        }
+
+        function toggleMirrorVideo(e) {
+            e.stopPropagation();
+            isMirrored = !isMirrored;
+            const scene = document.getElementById('video-scene');
+            scene.style.transform = isMirrored ? 'scaleX(-1)' : 'scaleX(1)';
+            showToast(isMirrored ? 'Mirror: ON' : 'Mirror: OFF');
+        }
+
+        function toggleNightMode(e) {
+            e.stopPropagation();
+            isNightMode = !isNightMode;
+            document.getElementById('night-overlay').classList.toggle('hidden', !isNightMode);
+            showToast(isNightMode ? 'Night Mode: ON' : 'Night Mode: OFF');
+        }
+
+        function takeScreenshot(e) {
+            e.stopPropagation();
+            showToast('Screenshot Saved');
+        }
+
+        // --- 3-DOT TRANSLUCENT BOTTOM GRID MENU ---
+        function openThreeDotMenu(e) {
+            e.stopPropagation();
+            isThreeDotOpen = true;
+
+            // All other controls disappear immediately
+            const hud = document.getElementById('controls-hud');
+            if (isDrawerOpen) setDrawerState(false);
+            hud.classList.add('hud-hidden');
+
+            const overlay = document.getElementById('three-dot-overlay');
+            const panel = document.getElementById('three-dot-panel');
+            overlay.classList.remove('pointer-events-none', 'opacity-0');
+            overlay.classList.add('opacity-100');
+
+            requestAnimationFrame(() => {
+                panel.classList.remove('translate-y-full', 'opacity-0');
+                panel.classList.add('translate-y-0', 'opacity-100');
+            });
+        }
+
+        function closeThreeDotMenu() {
+            isThreeDotOpen = false;
+            const overlay = document.getElementById('three-dot-overlay');
+            const panel = document.getElementById('three-dot-panel');
+
+            panel.classList.remove('translate-y-0', 'opacity-100');
+            panel.classList.add('translate-y-full', 'opacity-0');
+            overlay.classList.remove('opacity-100');
+            overlay.classList.add('opacity-0', 'pointer-events-none');
+
+            // Restore HUD controls
+            if (isHudVisible && !isLocked) {
+                document.getElementById('controls-hud').classList.remove('hud-hidden');
+            }
+        }
+
+        function menuAction(msg) {
+            closeThreeDotMenu();
+            showToast(msg);
+        }
+
+        function menuActionAspect() {
+            closeThreeDotMenu();
+            cycleAspectRatio();
+        }
+
+        function toggleFavourite() {
+            isFavourite = !isFavourite;
+            const favIcon = document.getElementById('fav-icon');
+            favIcon.setAttribute('fill', isFavourite ? 'currentColor' : 'none');
+            closeThreeDotMenu();
+            showToast(isFavourite ? 'Added to Favourites' : 'Removed from Favourites');
+        }
+
+        // --- AUDIO TRACK / SUBTITLE SELECTION SHEET ---
+        function openSubSheet(type) {
+            closeThreeDotMenu();
+            const sheet = document.getElementById('sub-sheet');
+            const title = document.getElementById('sub-sheet-title');
+            const body = document.getElementById('sub-sheet-body');
+
+            if (type === 'audio') {
+                title.textContent = 'Audio Track';
+                const tracks = ['Hindi (5.1 Surround)', 'English (5.1 Surround)'];
+                body.innerHTML = tracks.map(track => {
+                    const isSelected = activeAudio === track;
+                    return `<button onclick="selectAudio('${track}')" class="w-full text-left px-3 py-2 rounded-lg ${isSelected ? 'bg-nexa-blue/15 text-nexa-blue font-medium' : 'hover:bg-white/5 text-nexa-textMain'}">${isSelected ? '●' : '○'} ${track}</button>`;
+                }).join('');
+            } else {
+                title.textContent = 'Subtitle';
+                const subs = ['English [CC]', 'Disable Subtitles'];
+                body.innerHTML = subs.map(sub => {
+                    const isSelected = activeSubtitle === sub;
+                    return `<button onclick="selectSubtitle('${sub}')" class="w-full text-left px-3 py-2 rounded-lg ${isSelected ? 'bg-nexa-blue/15 text-nexa-blue font-medium' : 'hover:bg-white/5 text-nexa-textMain'}">${isSelected ? '●' : '○'} ${sub}</button>`;
+                }).join('');
+            }
+
+            sheet.classList.remove('hidden');
+        }
+
+        function selectAudio(track) {
+            activeAudio = track;
+            closeSubSheet();
+            showToast(`Audio: ${track}`);
+        }
+
+        function selectSubtitle(sub) {
+            activeSubtitle = sub;
+            const subLayer = document.getElementById('subtitle-layer');
+            if (sub === 'Disable Subtitles') {
+                subLayer.classList.add('hidden');
+            } else {
+                subLayer.classList.remove('hidden');
+            }
+            closeSubSheet();
+            showToast(`Subtitle: ${sub === 'Disable Subtitles' ? 'Off' : 'English'}`);
+        }
+
+        function closeSubSheet() {
+            document.getElementById('sub-sheet').classList.add('hidden');
+        }
+    </script>
+</body>
+</html>

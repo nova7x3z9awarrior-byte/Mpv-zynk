@@ -1,0 +1,7 @@
+<resources>
+    <style name="SplashTheme" parent="AppTheme">
+        <item name="android:windowBackground">@color/nexa_card_pressed</item>
+        <item name="android:windowSplashScreenBackground">@color/nexa_card_pressed</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/ic_launcher_splash_art</item>
+    </style>
+</resources>

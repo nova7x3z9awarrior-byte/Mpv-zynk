@@ -1,0 +1,1266 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Nexa Player — Landscape Video Player UI</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts: Roboto & Inter -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Roboto:wght@400;500;700&display=swap" rel="stylesheet">
+
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Roboto', 'Inter', 'sans-serif'],
+                    },
+                    colors: {
+                        nexa: {
+                            bg: '#101318',
+                            surface: '#161A20',
+                            pill: '#1A1F27',
+                            border: '#2D3440',
+                            blue: '#398bff',
+                            blueHover: '#2979eb',
+                            textMain: '#F1F3F4',
+                            textMuted: '#9AA0A6',
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+
+    <style>
+        /* Custom Range Slider matching Nexa Player's exact #398bff blue track & thumb */
+        input[type="range"].nexa-slider {
+            -webkit-appearance: none;
+            appearance: none;
+            width: 100%;
+            height: 3.5px;
+            border-radius: 9999px;
+            outline: none;
+            cursor: pointer;
+            background: linear-gradient(
+                to right,
+                #398bff 0%,
+                #398bff var(--progress, 56.3%),
+                rgba(255, 255, 255, 0.28) var(--progress, 56.3%),
+                rgba(255, 255, 255, 0.28) 100%
+            );
+        }
+
+        input[type="range"].nexa-slider::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            appearance: none;
+            width: 15px;
+            height: 15px;
+            border-radius: 50%;
+            background: #398bff;
+            cursor: pointer;
+            box-shadow: 0 1px 4px rgba(0, 0, 0, 0.65);
+            transition: transform 0.12s ease;
+        }
+
+        input[type="range"].nexa-slider::-webkit-slider-thumb:hover,
+        input[type="range"].nexa-slider:active::-webkit-slider-thumb {
+            transform: scale(1.22);
+        }
+
+        input[type="range"].nexa-slider::-moz-range-thumb {
+            width: 15px;
+            height: 15px;
+            border: none;
+            border-radius: 50%;
+            background: #398bff;
+            cursor: pointer;
+            box-shadow: 0 1px 4px rgba(0, 0, 0, 0.65);
+        }
+
+        /* Subtle atmospheric cinema pan animation for the simulated film backdrop */
+        @keyframes cinemaPan {
+            0% { transform: scale(1.03) translate(0px, 0px); }
+            50% { transform: scale(1.08) translate(-8px, -4px); }
+            100% { transform: scale(1.03) translate(0px, 0px); }
+        }
+
+        .cinema-motion {
+            animation: cinemaPan 18s ease-in-out infinite;
+        }
+
+        .cinema-paused {
+            animation-play-state: paused;
+        }
+
+        /* Tabular figures for rock-steady timestamps */
+        .tabular-nums {
+            font-variant-numeric: tabular-nums;
+        }
+
+        /* Smooth overlay hide/show transition */
+        .hud-layer {
+            transition: opacity 0.22s ease, transform 0.22s ease;
+        }
+
+        .hud-hidden {
+            opacity: 0 !important;
+            pointer-events: none !important;
+        }
+
+        /* Force true Landscape orientation even when viewed on a Portrait mobile screen */
+        @media (max-width: 767px) and (orientation: portrait) {
+            body {
+                padding: 0 !important;
+                overflow: hidden !important;
+            }
+            #player-viewport {
+                position: fixed !important;
+                top: 50% !important;
+                left: 50% !important;
+                width: 100vh !important;
+                height: 100vw !important;
+                max-width: none !important;
+                min-height: 0 !important;
+                aspect-ratio: auto !important;
+                border-radius: 0 !important;
+                border: none !important;
+                transform: translate(-50%, -50%) rotate(90deg) !important;
+                transform-origin: center center !important;
+            }
+        }
+    </style>
+</head>
+<body class="bg-[#07090C] text-nexa-textMain font-sans antialiased min-h-screen flex flex-col items-center justify-center p-2 sm:p-5 select-none overflow-hidden">
+
+    <!-- Device Frame Wrapper -->
+    <div id="player-viewport" class="relative w-full max-w-[920px] aspect-[20/9] min-h-[320px] sm:min-h-[410px] bg-[#0B0E11] rounded-2xl sm:rounded-[28px] border border-[#1E242E] sm:border-[5px] sm:border-[#1B2028] overflow-hidden shadow-[0_28px_70px_rgba(0,0,0,0.9)]">
+
+        <!-- 1. SIMULATED CINEMATIC VIDEO CANVAS (Tapping anywhere here hides/shows all HUD controls & collapses toolbar) -->
+        <div id="video-surface" onclick="handleCanvasTap(event)" class="absolute inset-0 cursor-pointer overflow-hidden bg-[#161F1C]">
+            <!-- Atmospheric Moody Sci-Fi Corridor Illustration -->
+            <div id="video-scene" class="w-full h-full cinema-motion relative transition-transform duration-300">
+                <svg class="w-full h-full object-cover" viewBox="0 0 1200 540" preserveAspectRatio="xMidYMid slice">
+                    <defs>
+                        <linearGradient id="wallLeft" x1="0%" y1="0%" x2="100%" y2="0%">
+                            <stop offset="0%" stop-color="#1E2822"/>
+                            <stop offset="65%" stop-color="#4A5A4E"/>
+                            <stop offset="100%" stop-color="#8FA18F"/>
+                        </linearGradient>
+                        <linearGradient id="wallRight" x1="100%" y1="0%" x2="0%" y2="0%">
+                            <stop offset="0%" stop-color="#18221D"/>
+                            <stop offset="65%" stop-color="#415247"/>
+                            <stop offset="100%" stop-color="#879988"/>
+                        </linearGradient>
+                        <radialGradient id="corridorGlow" cx="50%" cy="42%" r="38%">
+                            <stop offset="0%" stop-color="#F7F8E8" stop-opacity="0.95"/>
+                            <stop offset="40%" stop-color="#B9C8B4" stop-opacity="0.55"/>
+                            <stop offset="100%" stop-color="#2D3B33" stop-opacity="0"/>
+                        </radialGradient>
+                        <linearGradient id="floorGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+                            <stop offset="0%" stop-color="#5B6158"/>
+                            <stop offset="100%" stop-color="#1E2220"/>
+                        </linearGradient>
+                    </defs>
+
+                    <rect width="1200" height="540" fill="#29352E"/>
+                    <polygon points="0,0 495,155 495,365 0,520" fill="url(#wallLeft)"/>
+                    <polygon points="1200,0 705,155 705,365 1200,520" fill="url(#wallRight)"/>
+                    <polygon points="0,0 1200,0 705,155 495,155" fill="#323F37"/>
+                    <polygon points="0,520 495,365 705,365 1200,520 1200,540 0,540" fill="url(#floorGrad)"/>
+
+                    <g stroke="#222C26" stroke-width="3" fill="none" opacity="0.65">
+                        <rect x="95" y="70" width="90" height="390"/>
+                        <rect x="240" y="108" width="70" height="310"/>
+                        <rect x="355" y="132" width="52" height="255"/>
+                        <rect x="1015" y="70" width="90" height="390"/>
+                        <rect x="890" y="108" width="70" height="310"/>
+                        <rect x="793" y="132" width="52" height="255"/>
+                        <line x1="160" y1="0" x2="525" y2="155" stroke-width="5"/>
+                        <line x1="1040" y1="0" x2="675" y2="155" stroke-width="5"/>
+                    </g>
+
+                    <rect x="495" y="155" width="210" height="210" fill="#A9B9A6"/>
+                    <path d="M555,365 L555,225 Q600,195 645,225 L645,365 Z" fill="#E9EFE2"/>
+                    <circle cx="600" cy="270" r="240" fill="url(#corridorGlow)"/>
+
+                    <line x1="600" y1="75" x2="600" y2="122" stroke="#1E2622" stroke-width="3"/>
+                    <path d="M582,125 Q600,114 618,125 Z" fill="#2A332E"/>
+                    <circle cx="600" cy="129" r="7" fill="#FFFCE6"/>
+
+                    <g opacity="0.72">
+                        <ellipse cx="578" cy="242" rx="11" ry="14" fill="#323836"/>
+                        <path d="M560,260 Q578,255 594,262 L592,355 L563,355 Z" fill="#2B3230"/>
+                        <ellipse cx="603" cy="246" rx="12" ry="15" fill="#635D53"/>
+                        <path d="M584,266 Q603,260 622,266 L626,368 L580,368 Z" fill="#8B8477"/>
+                    </g>
+                </svg>
+            </div>
+
+            <!-- Night Mode Warm Tint Overlay -->
+            <div id="night-overlay" class="hidden pointer-events-none absolute inset-0 bg-amber-950/35 mix-blend-multiply"></div>
+
+            <!-- Crisp White Subtitle Overlay (Stays visible even when HUD controls hide) -->
+            <div id="subtitle-layer" class="pointer-events-none absolute inset-x-0 bottom-[21%] flex justify-center px-6 z-10 transition-all duration-200">
+                <p id="subtitle-text" class="text-white text-[17px] sm:text-[22px] font-semibold tracking-wide text-center drop-shadow-[0_2px_4px_rgba(0,0,0,0.95)]" style="text-shadow: 0 1px 3px #000, 0 0 8px rgba(0,0,0,0.85);">
+                    What'd he say?
+                </p>
+            </div>
+        </div>
+
+        <!-- 2. LOCK OVERLAY BUTTON (Shown ONLY when screen is locked) -->
+        <button 
+            id="unlock-btn"
+            onclick="toggleScreenLock(event)"
+            aria-label="Unlock screen"
+            class="hidden absolute top-4 left-4 z-40 w-11 h-11 rounded-full bg-[#161A20]/90 border border-[#2F3744] text-nexa-blue flex items-center justify-center shadow-lg active:scale-95 transition-transform"
+        >
+            <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="3" y="11" width="18" height="11" rx="2" ry="2"/>
+                <path d="M7 11V7a5 5 0 0 1 10 0v4"/>
+            </svg>
+        </button>
+
+        <!-- 3. MAIN PLAYER CONTROLS HUD (Top Bar, Expandable/Draggable Pill Row, Progress Bar, Bottom Bar) -->
+        <div id="controls-hud" class="hud-layer pointer-events-none absolute inset-0 flex flex-col justify-between z-20">
+
+            <!-- TOP SECTION: Header + Expandable/Draggable Quick-Action Row -->
+            <div class="bg-gradient-to-b from-black/85 via-black/45 to-transparent pt-3 sm:pt-4 pb-6 px-3 sm:px-5">
+                
+                <!-- Top Header Bar -->
+                <div class="pointer-events-auto flex items-start justify-between gap-3">
+                    <!-- Left: Back Arrow + 2-Line Video Title -->
+                    <div class="flex items-start gap-2.5 sm:gap-3.5 min-w-0 flex-1">
+                        <button onclick="showToast('Returning to folder')" aria-label="Back" class="p-1.5 -ml-1 mt-0.5 rounded-full text-white hover:bg-white/10 active:scale-95 transition-all shrink-0">
+                            <svg class="w-6 h-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">
+                                <line x1="19" y1="12" x2="5" y2="12"/>
+                                <polyline points="12 19 5 12 12 5"/>
+                            </svg>
+                        </button>
+                        <h1 class="text-[13.5px] sm:text-[15.5px] font-medium text-white leading-snug line-clamp-2 drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)]">
+                            Blade.Runner.2099.S01E05.1080p.WEB-DL.Hindi.5.1-English.5.1.ESub.x264-HDHub4u.Ms
+                        </h1>
+                    </div>
+
+                    <!-- Right: Audio Track, Subtitles, HW/SW Decoder, 3-Dot Menu -->
+                    <div class="flex items-center gap-1 sm:gap-2.5 shrink-0 text-white mr-7 sm:mr-11">
+                        <!-- Audio Track Icon -->
+                        <button onclick="openAudioDrawer(event)" aria-label="Audio track" title="Audio Track" class="p-2 rounded-full hover:bg-white/10 active:scale-95 transition-all">
+                            <svg class="w-[21px] h-[21px] fill-current" viewBox="0 0 24 24">
+                                <path d="M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3h-6z"/>
+                            </svg>
+                        </button>
+
+                        <!-- Subtitles Icon -->
+                        <button onclick="openSubtitleDrawer(event)" aria-label="Subtitles" title="Subtitles" class="p-2 rounded-full hover:bg-white/10 active:scale-95 transition-all">
+                            <svg class="w-[21px] h-[21px] fill-current" viewBox="0 0 24 24">
+                                <path d="M20 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2zM4 12h4v2H4v-2zm10 6H4v-2h10v2zm6 0h-4v-2h4v2zm0-4H10v-2h10v2z"/>
+                            </svg>
+                        </button>
+
+                        <!-- HW / HW+ / SW Decoder Toggle -->
+                        <button id="decoder-btn" onclick="cycleDecoder()" aria-label="Decoder mode" title="Switch Decoder (HW / HW+ / SW)" class="px-2 py-1 rounded-md hover:bg-white/10 active:scale-95 text-[14px] sm:text-[15px] font-bold tracking-wide text-white transition-all">
+                            HW
+                        </button>
+
+                        <!-- 3-Dot Vertical Menu -->
+                        <button onclick="openMoreDrawer(event)" aria-label="More options" title="More Options" class="p-2 rounded-full hover:bg-white/10 active:scale-95 transition-all">
+                            <svg class="w-[21px] h-[21px] fill-current" viewBox="0 0 24 24">
+                                <path d="M12 8c1.1 0 2-.9 2-2s-.9-2-2-2-2 .9-2 2 .9 2 2 2zm0 2c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2zm0 6c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2z"/>
+                            </svg>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- EXPANDABLE & DRAGGABLE QUICK-ACTION CIRCULAR PILL ROW -->
+                <div class="mt-2.5 sm:mt-3 flex items-center pl-2 sm:pl-3">
+                    <div 
+                        id="quick-drawer"
+                        class="pointer-events-auto inline-flex items-center gap-2 sm:gap-2.5 touch-none cursor-grab active:cursor-grabbing py-1 pr-3"
+                    >
+                        <!-- 1. Equalizer -->
+                        <button onclick="handlePillAction(event, 'Equalizer opened')" title="Equalizer" class="w-[38px] h-[38px] sm:w-[42px] sm:h-[42px] rounded-full bg-black/45 hover:bg-black/60 text-white flex items-center justify-center shrink-0 active:scale-95 transition-all">
+                            <svg class="w-[18px] h-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+                                <line x1="6" y1="4" x2="6" y2="20"/>
+                                <line x1="12" y1="4" x2="12" y2="20"/>
+                                <line x1="18" y1="4" x2="18" y2="20"/>
+                                <circle cx="6" cy="9" r="2" fill="currentColor"/>
+                                <circle cx="12" cy="15" r="2" fill="currentColor"/>
+                                <circle cx="18" cy="10" r="2" fill="currentColor"/>
+                            </svg>
+                        </button>
+
+                        <!-- 2. Playback Speed -->
+                        <button id="speed-btn" onclick="cycleSpeed(event)" title="Playback Speed" class="w-[38px] h-[38px] sm:w-[42px] sm:h-[42px] rounded-full bg-black/45 hover:bg-black/60 text-white text-[12px] sm:text-[13px] font-bold flex items-center justify-center shrink-0 active:scale-95 transition-all">
+                            1X
+                        </button>
+
+                        <!-- 3. Screenshot -->
+                        <button onclick="takeScreenshot(event)" title="Screenshot" class="w-[38px] h-[38px] sm:w-[42px] sm:h-[42px] rounded-full bg-black/45 hover:bg-black/60 text-white flex items-center justify-center shrink-0 active:scale-95 transition-all">
+                            <svg class="w-[18px] h-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                <path d="M4 8V6a2 2 0 0 1 2-2h2"/>
+                                <path d="M4 16v2a2 2 0 0 0 2 2h2"/>
+                                <path d="M16 4h2a2 2 0 0 1 2 2v2"/>
+                                <path d="M16 20h2a2 2 0 0 0 2-2v-2"/>
+                                <circle cx="12" cy="12" r="3"/>
+                            </svg>
+                        </button>
+
+                        <!-- 4. Background / Audio Play -->
+                        <button onclick="handlePillAction(event, 'Background Audio Play')" title="Audio Only Mode" class="w-[38px] h-[38px] sm:w-[42px] sm:h-[42px] rounded-full bg-black/45 hover:bg-black/60 text-white flex items-center justify-center shrink-0 active:scale-95 transition-all">
+                            <svg class="w-[18px] h-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                <path d="M3 18v-6a9 9 0 0 1 18 0v6"/>
+                                <path d="M21 19a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3zM3 19a2 2 0 0 0 2 2h1a2 2 0 0 0 2-2v-3a2 2 0 0 0-2-2H3z"/>
+                            </svg>
+                        </button>
+
+                        <!-- 5. Screen Orientation / Rotate -->
+                        <button onclick="handlePillAction(event, 'Orientation: Landscape Locked')" title="Rotate Screen" class="w-[38px] h-[38px] sm:w-[42px] sm:h-[42px] rounded-full bg-black/45 hover:bg-black/60 text-white flex items-center justify-center shrink-0 active:scale-95 transition-all">
+                            <svg class="w-[18px] h-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                                <rect x="6" y="3" width="12" height="18" rx="2" transform="rotate(-35 12 12)"/>
+                                <path d="M20 9a8 8 0 0 0-3-5"/>
+                                <path d="M4 15a8 8 0 0 0 3 5"/>
+                            </svg>
+                        </button>
+
+                        <!-- EXPANDABLE EXTRA TOOLS CONTAINER (Revealed by clicking arrow OR dragging outward) -->
+                        <div 
+                            id="drawer-extra-items"
+                            style="max-width: 0px; opacity: 0;"
+                            class="flex items-center gap-2 sm:gap-2.5 overflow-hidden transition-[max-width,opacity] duration-250 ease-out"
+                        >
+                            <!-- Extra 1: Night Mode -->
+                            <button onclick="toggleNightMode(event)" title="Night Mode" class="w-[38px] h-[38px] sm:w-[42px] sm:h-[42px] rounded-full bg-black/45 hover:bg-black/60 text-white flex items-center justify-center shrink-0 active:scale-95 transition-all">
+                                <svg class="w-[17px] h-[17px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                    <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>
+                                </svg>
+                            </button>
+
+                            <!-- Extra 2: Sleep Timer -->
+                            <button onclick="handlePillAction(event, 'Sleep Timer: 30 min')" title="Sleep Timer" class="w-[38px] h-[38px] sm:w-[42px] sm:h-[42px] rounded-full bg-black/45 hover:bg-black/60 text-white flex items-center justify-center shrink-0 active:scale-95 transition-all">
+                                <svg class="w-[17px] h-[17px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                    <circle cx="12" cy="12" r="9"/>
+                                    <polyline points="12 7 12 12 15 14"/>
+                                </svg>
+                            </button>
+
+                            <!-- Extra 3: A-B Loop -->
+                            <button onclick="handlePillAction(event, 'A-B Loop Set')" title="A-B Repeat" class="w-[38px] h-[38px] sm:w-[42px] sm:h-[42px] rounded-full bg-black/45 hover:bg-black/60 text-white flex items-center justify-center shrink-0 active:scale-95 transition-all">
+                                <svg class="w-[17px] h-[17px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                    <polyline points="17 1 21 5 17 9"/>
+                                    <path d="M3 11V9a4 4 0 0 1 4-4h14"/>
+                                    <polyline points="7 23 3 19 7 15"/>
+                                    <path d="M21 13v2a4 4 0 0 1-4 4H3"/>
+                                </svg>
+                            </button>
+
+                            <!-- Extra 4: Mirror / Flip Video -->
+                            <button onclick="toggleMirrorVideo(event)" title="Mirror Video" class="w-[38px] h-[38px] sm:w-[42px] sm:h-[42px] rounded-full bg-black/45 hover:bg-black/60 text-white flex items-center justify-center shrink-0 active:scale-95 transition-all">
+                                <svg class="w-[17px] h-[17px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                    <path d="M12 3v18"/>
+                                    <polyline points="8 8 4 12 8 16"/>
+                                    <polyline points="16 8 20 12 16 16"/>
+                                </svg>
+                            </button>
+                        </div>
+
+                        <!-- Right-End Circular Arrow Toggle ('>' when closed, rotates to '<' when open) -->
+                        <button 
+                            id="drawer-arrow-btn"
+                            onclick="toggleDrawerClick(event)"
+                            aria-label="Toggle extra tools"
+                            title="Drag toolbar or tap arrow to expand/collapse"
+                            class="w-[30px] h-[30px] sm:w-[32px] sm:h-[32px] rounded-full bg-black/45 hover:bg-black/60 text-white flex items-center justify-center shrink-0 active:scale-90 transition-all duration-200"
+                        >
+                            <svg id="drawer-arrow-icon" class="w-4 h-4 transition-transform duration-250" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+                                <polyline points="9 18 15 12 9 6"/>
+                            </svg>
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- BOTTOM SECTION: Seek Progress Bar + Bottom Transport & Utility Controls -->
+            <div class="bg-gradient-to-t from-black/90 via-black/55 to-transparent pt-7 pb-3 sm:pb-4 px-5 sm:px-7">
+                
+                <!-- Seek / Progress Bar Row -->
+                <div class="pointer-events-auto flex items-center gap-3.5 sm:gap-4 mb-3 sm:mb-4">
+                    <span id="current-time" class="text-[12.5px] sm:text-[13.5px] font-medium text-white tabular-nums shrink-0">
+                        30:25
+                    </span>
+
+                    <div class="flex-1 flex items-center">
+                        <input 
+                            id="seek-slider"
+                            type="range" 
+                            min="0" 
+                            max="3237" 
+                            value="1825"
+                            oninput="handleSeek(this.value)"
+                            aria-label="Video progress"
+                            class="nexa-slider"
+                        >
+                    </div>
+
+                    <span id="total-time" class="text-[12.5px] sm:text-[13.5px] font-medium text-white tabular-nums shrink-0">
+                        53:57
+                    </span>
+                </div>
+
+                <!-- Bottom Transport & Utility Bar -->
+                <div class="pointer-events-auto relative flex items-center justify-between h-10 px-6 sm:px-10">
+                    
+                    <!-- Far Left: Screen Lock Padlock -->
+                    <button onclick="toggleScreenLock(event)" aria-label="Lock screen" title="Lock Controls" class="p-2 rounded-full text-white hover:bg-white/10 active:scale-95 transition-all">
+                        <svg class="w-[21px] h-[21px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+                            <rect x="4" y="11" width="16" height="10" rx="2"/>
+                            <path d="M8 11V7a4 4 0 0 1 8 0v4"/>
+                        </svg>
+                    </button>
+
+                    <!-- Center Cluster: Previous, Play/Pause, Next -->
+                    <div class="flex items-center gap-8 sm:gap-12">
+                        <button onclick="showToast('Previous: S01E04')" aria-label="Previous video" title="Previous" class="p-2 rounded-full text-white hover:bg-white/10 active:scale-90 transition-all">
+                            <svg class="w-[24px] h-[24px] fill-current" viewBox="0 0 24 24">
+                                <path d="M6 6h2v12H6zm3.5 6l8.5 6V6z"/>
+                            </svg>
+                        </button>
+
+                        <button id="play-pause-btn" onclick="togglePlayPause()" aria-label="Play or Pause" title="Play / Pause" class="p-2 rounded-full text-white hover:bg-white/10 active:scale-90 transition-all">
+                            <svg id="play-icon" class="w-[30px] h-[30px] fill-current" viewBox="0 0 24 24">
+                                <path d="M8 5v14l11-7z"/>
+                            </svg>
+                            <svg id="pause-icon" class="hidden w-[30px] h-[30px] fill-current" viewBox="0 0 24 24">
+                                <path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/>
+                            </svg>
+                        </button>
+
+                        <button onclick="showToast('Next: S01E06')" aria-label="Next video" title="Next" class="p-2 rounded-full text-white hover:bg-white/10 active:scale-90 transition-all">
+                            <svg class="w-[24px] h-[24px] fill-current" viewBox="0 0 24 24">
+                                <path d="M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z"/>
+                            </svg>
+                        </button>
+                    </div>
+
+                    <!-- Far Right Cluster: Aspect Ratio & PiP -->
+                    <div class="flex items-center gap-2 sm:gap-4">
+                        <button onclick="cycleAspectRatio()" aria-label="Aspect ratio" title="Aspect Ratio" class="p-2 rounded-full text-white hover:bg-white/10 active:scale-95 transition-all">
+                            <svg class="w-[22px] h-[22px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                <rect x="2" y="5" width="20" height="14" rx="2"/>
+                                <rect x="6" y="7" width="12" height="10" fill="currentColor" stroke="none"/>
+                            </svg>
+                        </button>
+
+                        <button onclick="showToast('Picture-in-Picture (PiP) Mode')" aria-label="Picture in Picture" title="Picture-in-Picture" class="p-2 rounded-full text-white hover:bg-white/10 active:scale-95 transition-all">
+                            <svg class="w-[22px] h-[22px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                <rect x="2" y="4" width="20" height="16" rx="2"/>
+                                <rect x="12" y="12" width="7" height="5" rx="1" fill="currentColor" stroke="none"/>
+                                <polyline points="7 8 10 11"/>
+                                <polyline points="10 8 10 11 7 11"/>
+                            </svg>
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- 4. THREE-DOT MORE OPTIONS RIGHT SIDE DRAWER (Matches Screenshot Grid + Toggles + Balanced Transparency) -->
+        <div id="more-options-backdrop" onclick="closeMoreDrawer(event)" class="hidden absolute inset-0 z-40 flex justify-end">
+            <div 
+                id="more-options-panel"
+                onclick="event.stopPropagation()"
+                class="w-[62%] sm:w-[56%] max-w-[520px] h-full bg-gradient-to-l from-black/88 via-black/68 to-transparent pl-10 sm:pl-16 pr-5 sm:pr-7 py-3 sm:py-4 flex flex-col justify-between overflow-y-auto"
+            >
+                <!-- 4-Column Circular Icon Grid (3 Rows matching screenshot) -->
+                <div class="grid grid-cols-4 gap-x-2 sm:gap-x-3 gap-y-2.5 sm:gap-y-3 pt-0.5">
+                    <!-- Row 1, Col 1: Playing Queue -->
+                    <button onclick="handleMoreAction('Playing Queue')" class="flex flex-col items-center gap-1 group">
+                        <span class="w-[38px] h-[38px] sm:w-[42px] sm:h-[42px] rounded-full border border-white/25 bg-black/35 group-hover:bg-white/10 flex items-center justify-center text-white transition-all">
+                            <svg class="w-[17px] h-[17px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                <line x1="3" y1="6" x2="15" y2="6"/><line x1="3" y1="12" x2="15" y2="12"/><line x1="3" y1="18" x2="11" y2="18"/><polygon points="15 15 21 18 15 21 15 15" fill="currentColor"/>
+                            </svg>
+                        </span>
+                        <span class="text-[10.5px] sm:text-[11.5px] text-white/95 text-center leading-tight drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)]">Playing Queue</span>
+                    </button>
+
+                    <!-- Row 1, Col 2: Aspect Ratio -->
+                    <button onclick="handleMoreAction('Aspect Ratio')" class="flex flex-col items-center gap-1 group">
+                        <span class="w-[38px] h-[38px] sm:w-[42px] sm:h-[42px] rounded-full border border-white/25 bg-black/35 group-hover:bg-white/10 flex items-center justify-center text-white transition-all">
+                            <svg class="w-[17px] h-[17px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                <rect x="3" y="5" width="18" height="14" rx="2"/><rect x="3" y="5" width="9" height="8" fill="currentColor" stroke="none"/>
+                            </svg>
+                        </span>
+                        <span class="text-[10.5px] sm:text-[11.5px] text-white/95 text-center leading-tight drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)]">Aspect Ratio</span>
+                    </button>
+
+                    <!-- Row 1, Col 3: Display Settings -->
+                    <button onclick="handleMoreAction('Display Settings')" class="flex flex-col items-center gap-1 group">
+                        <span class="w-[38px] h-[38px] sm:w-[42px] sm:h-[42px] rounded-full border border-white/25 bg-black/35 group-hover:bg-white/10 flex items-center justify-center text-white transition-all">
+                            <svg class="w-[17px] h-[17px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+                                <line x1="4" y1="8" x2="20" y2="8"/><circle cx="9" cy="8" r="2" fill="currentColor"/>
+                                <line x1="4" y1="16" x2="20" y2="16"/><circle cx="15" cy="16" r="2" fill="currentColor"/>
+                            </svg>
+                        </span>
+                        <span class="text-[10.5px] sm:text-[11.5px] text-white/95 text-center leading-tight drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)]">Display Settings</span>
+                    </button>
+
+                    <!-- Row 1, Col 4: Bookmark -->
+                    <button onclick="handleMoreAction('Bookmark Added')" class="flex flex-col items-center gap-1 group">
+                        <span class="w-[38px] h-[38px] sm:w-[42px] sm:h-[42px] rounded-full border border-white/25 bg-black/35 group-hover:bg-white/10 flex items-center justify-center text-white transition-all">
+                            <svg class="w-[17px] h-[17px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                <path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/>
+                            </svg>
+                        </span>
+                        <span class="text-[10.5px] sm:text-[11.5px] text-white/95 text-center leading-tight drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)]">Bookmark</span>
+                    </button>
+
+                    <!-- Row 2, Col 1: Cut -->
+                    <button onclick="handleMoreAction('Cut Clip')" class="flex flex-col items-center gap-1 group">
+                        <span class="w-[38px] h-[38px] sm:w-[42px] sm:h-[42px] rounded-full border border-white/25 bg-black/35 group-hover:bg-white/10 flex items-center justify-center text-white transition-all">
+                            <svg class="w-[17px] h-[17px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                <rect x="4" y="4" width="16" height="16" rx="2"/><circle cx="9.5" cy="14.5" r="2"/><circle cx="14.5" cy="9.5" r="2"/><line x1="11" y1="13" x2="16" y2="8"/>
+                            </svg>
+                        </span>
+                        <span class="text-[10.5px] sm:text-[11.5px] text-white/95 text-center leading-tight drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)]">Cut</span>
+                    </button>
+
+                    <!-- Row 2, Col 2: Favourite (with red badge dot) -->
+                    <button onclick="handleMoreAction('Added to Favourite')" class="relative flex flex-col items-center gap-1 group">
+                        <span class="relative w-[38px] h-[38px] sm:w-[42px] sm:h-[42px] rounded-full border border-white/25 bg-black/35 group-hover:bg-white/10 flex items-center justify-center text-white transition-all">
+                            <svg class="w-[17px] h-[17px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                <path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/>
+                            </svg>
+                            <span class="w-2 h-2 rounded-full bg-red-500 absolute -top-0.5 right-0.5"></span>
+                        </span>
+                        <span class="text-[10.5px] sm:text-[11.5px] text-white/95 text-center leading-tight drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)]">Favourite</span>
+                    </button>
+
+                    <!-- Row 2, Col 3: Add To Playlist (with red badge dot) -->
+                    <button onclick="handleMoreAction('Added to Playlist')" class="relative flex flex-col items-center gap-1 group">
+                        <span class="relative w-[38px] h-[38px] sm:w-[42px] sm:h-[42px] rounded-full border border-white/25 bg-black/35 group-hover:bg-white/10 flex items-center justify-center text-white transition-all">
+                            <svg class="w-[17px] h-[17px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                <line x1="3" y1="6" x2="15" y2="6"/><line x1="3" y1="12" x2="15" y2="12"/><line x1="3" y1="18" x2="11" y2="18"/><line x1="17" y1="14" x2="17" y2="20"/><line x1="14" y1="17" x2="20" y2="17"/>
+                            </svg>
+                            <span class="w-2 h-2 rounded-full bg-red-500 absolute -top-0.5 right-0.5"></span>
+                        </span>
+                        <span class="text-[10.5px] sm:text-[11.5px] text-white/95 text-center leading-tight drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)]">Add To Playlist</span>
+                    </button>
+
+                    <!-- Row 2, Col 4: Information -->
+                    <button onclick="handleMoreAction('Media Info: 1080p x264')" class="flex flex-col items-center gap-1 group">
+                        <span class="w-[38px] h-[38px] sm:w-[42px] sm:h-[42px] rounded-full border border-white/25 bg-black/35 group-hover:bg-white/10 flex items-center justify-center text-white transition-all">
+                            <svg class="w-[17px] h-[17px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                <line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><circle cx="4" cy="6" r="1" fill="currentColor"/><circle cx="4" cy="12" r="1" fill="currentColor"/><circle cx="4" cy="18" r="1" fill="currentColor"/>
+                            </svg>
+                        </span>
+                        <span class="text-[10.5px] sm:text-[11.5px] text-white/95 text-center leading-tight drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)]">Information</span>
+                    </button>
+
+                    <!-- Row 3, Col 1: Share -->
+                    <button onclick="handleMoreAction('Share Video')" class="flex flex-col items-center gap-1 group">
+                        <span class="w-[38px] h-[38px] sm:w-[42px] sm:h-[42px] rounded-full border border-white/25 bg-black/35 group-hover:bg-white/10 flex items-center justify-center text-white transition-all">
+                            <svg class="w-[17px] h-[17px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                <path d="M15 17l5-5-5-5"/><path d="M20 12H9a6 6 0 0 0-6 6v1"/>
+                            </svg>
+                        </span>
+                        <span class="text-[10.5px] sm:text-[11.5px] text-white/95 text-center leading-tight drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)]">Share</span>
+                    </button>
+
+                    <!-- Row 3, Col 2: Tutorial -->
+                    <button onclick="handleMoreAction('Gesture Tutorial')" class="flex flex-col items-center gap-1 group">
+                        <span class="w-[38px] h-[38px] sm:w-[42px] sm:h-[42px] rounded-full border border-white/25 bg-black/35 group-hover:bg-white/10 flex items-center justify-center text-white transition-all">
+                            <svg class="w-[17px] h-[17px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                <path d="M9 18h6"/><path d="M10 22h4"/><path d="M12 2a7 7 0 0 0-4 12.7c.7.5 1 1.3 1 2.3h6c0-1 .3-1.8 1-2.3A7 7 0 0 0 12 2z"/>
+                            </svg>
+                        </span>
+                        <span class="text-[10.5px] sm:text-[11.5px] text-white/95 text-center leading-tight drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)]">Tutorial</span>
+                    </button>
+
+                    <!-- Row 3, Col 3: More ('>') -->
+                    <button onclick="handleMoreAction('More Settings')" class="flex flex-col items-center gap-1 group">
+                        <span class="w-[38px] h-[38px] sm:w-[42px] sm:h-[42px] rounded-full border border-white/25 bg-black/35 group-hover:bg-white/10 flex items-center justify-center text-white transition-all">
+                            <svg class="w-[17px] h-[17px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                                <polyline points="9 18 15 12 9 6"/>
+                            </svg>
+                        </span>
+                        <span class="text-[10.5px] sm:text-[11.5px] text-white/95 text-center leading-tight drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)]">More</span>
+                    </button>
+                </div>
+
+                <!-- Bottom Toggle Rows: Video Display & Shortcuts -->
+                <div class="space-y-2.5 sm:space-y-3 pt-2">
+                    <!-- Video Display Switch -->
+                    <div class="flex items-center justify-between">
+                        <span class="text-[13px] sm:text-[14.5px] text-white font-normal drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)]">Video Display</span>
+                        <button id="toggle-video-display" onclick="toggleMoreSwitch('videoDisplay')" aria-label="Toggle Video Display" class="w-10 h-5 rounded-full bg-[#398bff]/45 relative transition-colors flex items-center">
+                            <span id="knob-video-display" class="w-5 h-5 rounded-full bg-[#398bff] shadow transition-transform translate-x-5"></span>
+                        </button>
+                    </div>
+
+                    <!-- Shortcuts Switch -->
+                    <div class="flex items-center justify-between">
+                        <span class="text-[13px] sm:text-[14.5px] text-white font-normal drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)]">Shortcuts</span>
+                        <button id="toggle-shortcuts" onclick="toggleMoreSwitch('shortcuts')" aria-label="Toggle Shortcuts" class="w-10 h-5 rounded-full bg-[#398bff]/45 relative transition-colors flex items-center">
+                            <span id="knob-shortcuts" class="w-5 h-5 rounded-full bg-[#398bff] shadow transition-transform translate-x-5"></span>
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- 4B. AUDIO TRACK RIGHT SIDE DRAWER (Balanced Transparency & Seamless Left Edge) -->
+        <div id="audio-track-backdrop" onclick="closeAudioDrawer(event)" class="hidden absolute inset-0 z-40 flex justify-end">
+            <div 
+                id="audio-track-panel"
+                onclick="event.stopPropagation()"
+                class="w-[50%] sm:w-[46%] max-w-[390px] h-full bg-gradient-to-l from-black/88 via-black/68 to-transparent pl-10 sm:pl-14 pr-5 sm:pr-7 py-4 sm:py-6 flex flex-col justify-between overflow-y-auto"
+            >
+                <div>
+                    <!-- Header Title -->
+                    <h2 class="text-white text-[17px] sm:text-[20px] font-bold tracking-wide mb-4 sm:mb-5 drop-shadow-[0_1px_3px_rgba(0,0,0,0.9)]">
+                        Audio Track
+                    </h2>
+
+                    <!-- Radio Options List -->
+                    <div class="space-y-3.5 sm:space-y-4">
+                        <!-- Option 1: HDHub4u.Ag - Hindi -->
+                        <button onclick="selectAudioTrack('hindi')" class="w-full flex items-center gap-3.5 text-left group">
+                            <span id="radio-hindi" class="w-[18px] h-[18px] rounded-full border-2 border-[#7E8696] flex items-center justify-center shrink-0 transition-colors drop-shadow-[0_1px_2px_rgba(0,0,0,0.85)]">
+                                <span class="w-[8px] h-[8px] rounded-full bg-[#4DA3FF] hidden"></span>
+                            </span>
+                            <span class="text-white text-[13.5px] sm:text-[15px] font-normal truncate drop-shadow-[0_1px_3px_rgba(0,0,0,0.9)]">
+                                HDHub4u.Ag - Hindi
+                            </span>
+                        </button>
+
+                        <!-- Option 2: HDHub4u.Ag - English (Default Selected) -->
+                        <button onclick="selectAudioTrack('english')" class="w-full flex items-center gap-3.5 text-left group">
+                            <span id="radio-english" class="w-[18px] h-[18px] rounded-full border-2 border-[#4DA3FF] flex items-center justify-center shrink-0 transition-colors drop-shadow-[0_1px_2px_rgba(0,0,0,0.85)]">
+                                <span class="w-[8px] h-[8px] rounded-full bg-[#4DA3FF] block"></span>
+                            </span>
+                            <span class="text-white text-[13.5px] sm:text-[15px] font-normal truncate drop-shadow-[0_1px_3px_rgba(0,0,0,0.9)]">
+                                HDHub4u.Ag - English
+                            </span>
+                        </button>
+
+                        <!-- Option 3: Disable -->
+                        <button onclick="selectAudioTrack('disable')" class="w-full flex items-center gap-3.5 text-left group">
+                            <span id="radio-disable" class="w-[18px] h-[18px] rounded-full border-2 border-[#7E8696] flex items-center justify-center shrink-0 transition-colors drop-shadow-[0_1px_2px_rgba(0,0,0,0.85)]">
+                                <span class="w-[8px] h-[8px] rounded-full bg-[#4DA3FF] hidden"></span>
+                            </span>
+                            <span class="text-white text-[13.5px] sm:text-[15px] font-normal drop-shadow-[0_1px_3px_rgba(0,0,0,0.9)]">
+                                Disable
+                            </span>
+                        </button>
+
+                        <!-- Checkbox: Use SW audio decoder -->
+                        <button onclick="toggleSwAudioDecoder()" class="w-full flex items-center gap-3.5 text-left pt-0.5">
+                            <span id="sw-audio-checkbox" class="w-[17px] h-[17px] rounded-[2px] border-2 border-[#7E8696] flex items-center justify-center shrink-0 transition-colors drop-shadow-[0_1px_2px_rgba(0,0,0,0.85)]">
+                                <svg id="sw-audio-check-icon" class="hidden w-3 h-3 text-black font-bold" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round">
+                                    <polyline points="20 6 9 17 4 12"/>
+                                </svg>
+                            </span>
+                            <span class="text-white text-[13.5px] sm:text-[15px] font-normal drop-shadow-[0_1px_3px_rgba(0,0,0,0.9)]">
+                                Use SW audio decoder
+                            </span>
+                        </button>
+                    </div>
+
+                    <!-- Subtle Horizontal Divider Line -->
+                    <div class="my-4 sm:my-5 border-t border-white/20"></div>
+
+                    <!-- Bottom Menu Items -->
+                    <div class="space-y-3.5 sm:space-y-4">
+                        <button onclick="handleAudioSubAction('Open Audio File')" class="w-full text-left text-white text-[13.5px] sm:text-[15px] font-normal hover:text-[#4DA3FF] transition-colors drop-shadow-[0_1px_3px_rgba(0,0,0,0.9)]">
+                            Open
+                        </button>
+                        <button onclick="handleAudioSubAction('Stereo Mode')" class="w-full text-left text-[#A6ABB3] text-[13.5px] sm:text-[15px] font-normal drop-shadow-[0_1px_3px_rgba(0,0,0,0.9)]">
+                            Stereo mode
+                        </button>
+                        <button onclick="handleAudioSubAction('Audio Synchronization')" class="w-full text-left text-[#A6ABB3] text-[13.5px] sm:text-[15px] font-normal drop-shadow-[0_1px_3px_rgba(0,0,0,0.9)]">
+                            Synchronization
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- 4C. SUBTITLES RIGHT SIDE DRAWER (Matching Balanced Transparency & Sync Controls) -->
+        <div id="subtitle-track-backdrop" onclick="closeSubtitleDrawer(event)" class="hidden absolute inset-0 z-40 flex justify-end">
+            <div 
+                id="subtitle-track-panel"
+                onclick="event.stopPropagation()"
+                class="w-[50%] sm:w-[46%] max-w-[390px] h-full bg-gradient-to-l from-black/88 via-black/68 to-transparent pl-10 sm:pl-14 pr-5 sm:pr-7 py-4 sm:py-6 flex flex-col justify-between overflow-y-auto"
+            >
+                <div>
+                    <!-- Header Title -->
+                    <h2 class="text-white text-[17px] sm:text-[20px] font-bold tracking-wide mb-4 sm:mb-5 drop-shadow-[0_1px_3px_rgba(0,0,0,0.9)]">
+                        Subtitle
+                    </h2>
+
+                    <!-- Radio Options List -->
+                    <div class="space-y-3.5 sm:space-y-4">
+                        <!-- Option 1: Subtitle Track 1 (English) -->
+                        <button onclick="selectSubtitleTrack('track1')" class="w-full flex items-center gap-3.5 text-left group">
+                            <span id="sub-radio-track1" class="w-[18px] h-[18px] rounded-full border-2 border-[#4DA3FF] flex items-center justify-center shrink-0 transition-colors drop-shadow-[0_1px_2px_rgba(0,0,0,0.85)]">
+                                <span class="w-[8px] h-[8px] rounded-full bg-[#4DA3FF] block"></span>
+                            </span>
+                            <span class="text-white text-[13.5px] sm:text-[15px] font-normal truncate drop-shadow-[0_1px_3px_rgba(0,0,0,0.9)]">
+                                Subtitle Track 1 - English
+                            </span>
+                        </button>
+
+                        <!-- Option 2: Subtitle Track 2 (Hindi) -->
+                        <button onclick="selectSubtitleTrack('track2')" class="w-full flex items-center gap-3.5 text-left group">
+                            <span id="sub-radio-track2" class="w-[18px] h-[18px] rounded-full border-2 border-[#7E8696] flex items-center justify-center shrink-0 transition-colors drop-shadow-[0_1px_2px_rgba(0,0,0,0.85)]">
+                                <span class="w-[8px] h-[8px] rounded-full bg-[#4DA3FF] hidden"></span>
+                            </span>
+                            <span class="text-white text-[13.5px] sm:text-[15px] font-normal truncate drop-shadow-[0_1px_3px_rgba(0,0,0,0.9)]">
+                                Subtitle Track 2 - Hindi
+                            </span>
+                        </button>
+
+                        <!-- Option 3: Disable -->
+                        <button onclick="selectSubtitleTrack('disable')" class="w-full flex items-center gap-3.5 text-left group">
+                            <span id="sub-radio-disable" class="w-[18px] h-[18px] rounded-full border-2 border-[#7E8696] flex items-center justify-center shrink-0 transition-colors drop-shadow-[0_1px_2px_rgba(0,0,0,0.85)]">
+                                <span class="w-[8px] h-[8px] rounded-full bg-[#4DA3FF] hidden"></span>
+                            </span>
+                            <span class="text-white text-[13.5px] sm:text-[15px] font-normal drop-shadow-[0_1px_3px_rgba(0,0,0,0.9)]">
+                                Disable
+                            </span>
+                        </button>
+                    </div>
+
+                    <!-- Subtle Horizontal Divider Line -->
+                    <div class="my-4 sm:my-5 border-t border-white/20"></div>
+
+                    <!-- Bottom Subtitle & Synchronization Options -->
+                    <div class="space-y-3.5 sm:space-y-4">
+                        <button onclick="showToast('Open Subtitle File')" class="w-full text-left text-white text-[13.5px] sm:text-[15px] font-normal hover:text-[#4DA3FF] transition-colors drop-shadow-[0_1px_3px_rgba(0,0,0,0.9)]">
+                            Open
+                        </button>
+                        <button onclick="showToast('Search Online Subtitles')" class="w-full text-left text-white text-[13.5px] sm:text-[15px] font-normal hover:text-[#4DA3FF] transition-colors drop-shadow-[0_1px_3px_rgba(0,0,0,0.9)]">
+                            Online subtitles
+                        </button>
+
+                        <!-- Subtitle Synchronization Delay (- / + 0.1s) -->
+                        <div class="flex items-center justify-between pt-0.5">
+                            <span class="text-white text-[13.5px] sm:text-[15px] font-normal drop-shadow-[0_1px_3px_rgba(0,0,0,0.9)]">
+                                Synchronization
+                            </span>
+                            <div class="flex items-center gap-2">
+                                <button onclick="adjustSubSync(-0.1)" class="w-7 h-7 rounded-full bg-white/15 hover:bg-white/25 text-white font-bold flex items-center justify-center active:scale-90 transition-all">
+                                    -
+                                </button>
+                                <span id="sub-sync-value" class="text-[12.5px] sm:text-[13.5px] font-medium text-[#4DA3FF] tabular-nums min-w-[42px] text-center">
+                                    0.0s
+                                </span>
+                                <button onclick="adjustSubSync(0.1)" class="w-7 h-7 rounded-full bg-white/15 hover:bg-white/25 text-white font-bold flex items-center justify-center active:scale-90 transition-all">
+                                    +
+                                </button>
+                            </div>
+                        </div>
+
+                        <!-- Subtitle Speed (- / + 1%) -->
+                        <div class="flex items-center justify-between">
+                            <span class="text-white text-[13.5px] sm:text-[15px] font-normal drop-shadow-[0_1px_3px_rgba(0,0,0,0.9)]">
+                                Speed
+                            </span>
+                            <div class="flex items-center gap-2">
+                                <button onclick="adjustSubSpeed(-1)" class="w-7 h-7 rounded-full bg-white/15 hover:bg-white/25 text-white font-bold flex items-center justify-center active:scale-90 transition-all">
+                                    -
+                                </button>
+                                <span id="sub-speed-value" class="text-[12.5px] sm:text-[13.5px] font-medium text-[#4DA3FF] tabular-nums min-w-[42px] text-center">
+                                    100%
+                                </span>
+                                <button onclick="adjustSubSpeed(1)" class="w-7 h-7 rounded-full bg-white/15 hover:bg-white/25 text-white font-bold flex items-center justify-center active:scale-90 transition-all">
+                                    +
+                                </button>
+                            </div>
+                        </div>
+
+                        <button onclick="showToast('Subtitle Appearance & Font')" class="w-full text-left text-[#A6ABB3] text-[13.5px] sm:text-[15px] font-normal hover:text-white transition-colors drop-shadow-[0_1px_3px_rgba(0,0,0,0.9)]">
+                            Appearance
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- 5. CENTER MATTE TOAST FEEDBACK -->
+        <div id="toast" class="pointer-events-none opacity-0 transition-opacity duration-150 absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 z-50 bg-[#14181F]/95 border border-[#2E3644] text-white text-xs sm:text-sm font-semibold px-4 py-2 rounded-full shadow-xl tracking-wide whitespace-nowrap">
+            Decoder: HW+
+        </div>
+
+    </div>
+
+    <script>
+        // --- STATE ---
+        let isPlaying = false;
+        let isHudVisible = true;
+        let isLocked = false;
+        let isDrawerOpen = false;
+        let isMirrored = false;
+        let isNightMode = false;
+        let isAudioDrawerOpen = false;
+        let selectedAudioTrack = 'english';
+        let useSwAudioDecoder = false;
+        let isSubtitleDrawerOpen = false;
+        let selectedSubtitleTrack = 'track1';
+        let subSyncOffset = 0.0;
+        let subSpeedPercent = 100;
+        let isMoreDrawerOpen = false;
+        let videoDisplayEnabled = true;
+        let shortcutsEnabled = true;
+
+        const decoders = ['HW', 'HW+', 'SW'];
+        let decoderIndex = 0;
+
+        const speeds = ['1X', '1.25X', '1.5X', '2X', '0.75X'];
+        let speedIndex = 0;
+
+        const aspectRatios = ['Fit to Screen', 'Stretch', '100% Original', 'Crop'];
+        let aspectIndex = 0;
+
+        const totalSeconds = 3237; // 53:57
+        let currentSeconds = 1825; // 30:25
+        let playbackInterval = null;
+        let toastTimeout = null;
+
+        // --- TOAST HELPER ---
+        function showToast(msg) {
+            const toast = document.getElementById('toast');
+            toast.textContent = msg;
+            toast.classList.remove('opacity-0');
+            toast.classList.add('opacity-100');
+            clearTimeout(toastTimeout);
+            toastTimeout = setTimeout(() => {
+                toast.classList.remove('opacity-100');
+                toast.classList.add('opacity-0');
+            }, 1400);
+        }
+
+        // --- FORMAT SECONDS TO MM:SS ---
+        function formatTime(sec) {
+            const m = Math.floor(sec / 60);
+            const s = Math.floor(sec % 60);
+            return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+        }
+
+        // --- SEEK BAR LOGIC ---
+        function handleSeek(val) {
+            currentSeconds = Number(val);
+            document.getElementById('current-time').textContent = formatTime(currentSeconds);
+            const pct = (currentSeconds / totalSeconds) * 100;
+            document.getElementById('seek-slider').style.setProperty('--progress', `${pct}%`);
+        }
+
+        // --- PLAY / PAUSE TOGGLE ---
+        function togglePlayPause() {
+            isPlaying = !isPlaying;
+            const playIcon = document.getElementById('play-icon');
+            const pauseIcon = document.getElementById('pause-icon');
+
+            if (isPlaying) {
+                playIcon.classList.add('hidden');
+                pauseIcon.classList.remove('hidden');
+                playbackInterval = setInterval(() => {
+                    if (currentSeconds < totalSeconds) {
+                        currentSeconds += 1;
+                        const slider = document.getElementById('seek-slider');
+                        slider.value = currentSeconds;
+                        handleSeek(currentSeconds);
+                    }
+                }, 1000);
+            } else {
+                pauseIcon.classList.add('hidden');
+                playIcon.classList.remove('hidden');
+                clearInterval(playbackInterval);
+            }
+        }
+
+        // --- EXPANDABLE & DRAGGABLE QUICK-ACTION DRAWER ---
+        const drawerEl = document.getElementById('quick-drawer');
+        const extraItemsEl = document.getElementById('drawer-extra-items');
+        const arrowIconEl = document.getElementById('drawer-arrow-icon');
+
+        function setDrawerState(open) {
+            isDrawerOpen = open;
+            if (open) {
+                extraItemsEl.style.maxWidth = '320px';
+                extraItemsEl.style.opacity = '1';
+                arrowIconEl.style.transform = 'rotate(180deg)';
+            } else {
+                extraItemsEl.style.maxWidth = '0px';
+                extraItemsEl.style.opacity = '0';
+                arrowIconEl.style.transform = 'rotate(0deg)';
+            }
+        }
+
+        function toggleDrawerClick(e) {
+            e.stopPropagation();
+            if (wasDragged) {
+                wasDragged = false;
+                return;
+            }
+            setDrawerState(!isDrawerOpen);
+        }
+
+        let dragStartPos = null;
+        let wasDragged = false;
+
+        function getLandscapeDelta(e, startPos) {
+            const isPortraitRotated = window.innerWidth <= 767 && window.innerHeight > window.innerWidth;
+            return isPortraitRotated ? (e.clientY - startPos.y) : (e.clientX - startPos.x);
+        }
+
+        drawerEl.addEventListener('pointerdown', (e) => {
+            dragStartPos = { x: e.clientX, y: e.clientY };
+            wasDragged = false;
+        });
+
+        window.addEventListener('pointermove', (e) => {
+            if (dragStartPos === null) return;
+            const deltaX = getLandscapeDelta(e, dragStartPos);
+
+            if (deltaX > 15 && !isDrawerOpen) {
+                setDrawerState(true);
+                wasDragged = true;
+                dragStartPos = { x: e.clientX, y: e.clientY };
+            }
+            else if (deltaX < -15 && isDrawerOpen) {
+                setDrawerState(false);
+                wasDragged = true;
+                dragStartPos = { x: e.clientX, y: e.clientY };
+            }
+        });
+
+        window.addEventListener('pointerup', () => {
+            dragStartPos = null;
+            setTimeout(() => { wasDragged = false; }, 80);
+        });
+
+        function handlePillAction(e, msg) {
+            e.stopPropagation();
+            if (wasDragged) {
+                wasDragged = false;
+                return;
+            }
+            showToast(msg);
+        }
+
+        // --- TAP ANYWHERE ON SCREEN TO HIDE ALL CONTROLS & COLLAPSE TOOLBAR ---
+        function handleCanvasTap(e) {
+            if (isLocked) {
+                const unlockBtn = document.getElementById('unlock-btn');
+                unlockBtn.classList.remove('hidden');
+                return;
+            }
+
+            const hud = document.getElementById('controls-hud');
+
+            if (isHudVisible) {
+                if (isDrawerOpen) {
+                    setDrawerState(false);
+                }
+                isHudVisible = false;
+                hud.classList.add('hud-hidden');
+            } else {
+                isHudVisible = true;
+                hud.classList.remove('hud-hidden');
+            }
+        }
+
+        // --- SCREEN LOCK TOGGLE ---
+        function toggleScreenLock(e) {
+            e.stopPropagation();
+            isLocked = !isLocked;
+            const hud = document.getElementById('controls-hud');
+            const unlockBtn = document.getElementById('unlock-btn');
+
+            if (isLocked) {
+                if (isDrawerOpen) setDrawerState(false);
+                isHudVisible = false;
+                hud.classList.add('hud-hidden');
+                unlockBtn.classList.remove('hidden');
+                showToast('Screen Locked');
+            } else {
+                isHudVisible = true;
+                hud.classList.remove('hud-hidden');
+                unlockBtn.classList.add('hidden');
+                showToast('Screen Unlocked');
+            }
+        }
+
+        // --- DECODER, SPEED, ASPECT RATIO, MIRROR, NIGHT MODE, SCREENSHOT ---
+        function cycleDecoder() {
+            decoderIndex = (decoderIndex + 1) % decoders.length;
+            const mode = decoders[decoderIndex];
+            document.getElementById('decoder-btn').textContent = mode;
+            showToast(`Decoder: ${mode}`);
+        }
+
+        function cycleSpeed(e) {
+            e.stopPropagation();
+            if (wasDragged) { wasDragged = false; return; }
+            speedIndex = (speedIndex + 1) % speeds.length;
+            const spd = speeds[speedIndex];
+            document.getElementById('speed-btn').textContent = spd;
+            showToast(`Speed: ${spd}`);
+        }
+
+        function cycleAspectRatio() {
+            aspectIndex = (aspectIndex + 1) % aspectRatios.length;
+            showToast(`Aspect: ${aspectRatios[aspectIndex]}`);
+        }
+
+        function toggleMirrorVideo(e) {
+            e.stopPropagation();
+            if (wasDragged) { wasDragged = false; return; }
+            isMirrored = !isMirrored;
+            const scene = document.getElementById('video-scene');
+            scene.style.transform = isMirrored ? 'scaleX(-1)' : 'scaleX(1)';
+            showToast(isMirrored ? 'Mirror: ON' : 'Mirror: OFF');
+        }
+
+        function toggleNightMode(e) {
+            e.stopPropagation();
+            if (wasDragged) { wasDragged = false; return; }
+            isNightMode = !isNightMode;
+            document.getElementById('night-overlay').classList.toggle('hidden', !isNightMode);
+            showToast(isNightMode ? 'Night Mode: ON' : 'Night Mode: OFF');
+        }
+
+        function takeScreenshot(e) {
+            e.stopPropagation();
+            if (wasDragged) { wasDragged = false; return; }
+            showToast('Screenshot Saved');
+        }
+
+        // --- AUDIO TRACK RIGHT PANEL LOGIC ---
+        function openAudioDrawer(e) {
+            e.stopPropagation();
+            // Hide all player HUD controls & collapse quick toolbar
+            if (isDrawerOpen) setDrawerState(false);
+            isHudVisible = false;
+            document.getElementById('controls-hud').classList.add('hud-hidden');
+
+            // Show the Audio Track side drawer
+            isAudioDrawerOpen = true;
+            document.getElementById('audio-track-backdrop').classList.remove('hidden');
+        }
+
+        function closeAudioDrawer(e) {
+            if (e) e.stopPropagation();
+            isAudioDrawerOpen = false;
+            document.getElementById('audio-track-backdrop').classList.add('hidden');
+            // Keep all other HUD controls hidden when closing Audio Track by tapping outside
+            isHudVisible = false;
+            document.getElementById('controls-hud').classList.add('hud-hidden');
+        }
+
+        function selectAudioTrack(trackKey) {
+            selectedAudioTrack = trackKey;
+            const tracks = ['hindi', 'english', 'disable'];
+            tracks.forEach((key) => {
+                const circle = document.getElementById(`radio-${key}`);
+                const dot = circle.querySelector('span');
+                if (key === trackKey) {
+                    circle.classList.remove('border-[#7E8696]');
+                    circle.classList.add('border-[#4DA3FF]');
+                    dot.classList.remove('hidden');
+                    dot.classList.add('block');
+                } else {
+                    circle.classList.remove('border-[#4DA3FF]');
+                    circle.classList.add('border-[#7E8696]');
+                    dot.classList.remove('block');
+                    dot.classList.add('hidden');
+                }
+            });
+
+            const labels = {
+                hindi: 'Audio: HDHub4u.Ag - Hindi',
+                english: 'Audio: HDHub4u.Ag - English',
+                disable: 'Audio: Disabled'
+            };
+            showToast(labels[trackKey]);
+        }
+
+        function toggleSwAudioDecoder() {
+            useSwAudioDecoder = !useSwAudioDecoder;
+            const box = document.getElementById('sw-audio-checkbox');
+            const icon = document.getElementById('sw-audio-check-icon');
+            if (useSwAudioDecoder) {
+                box.classList.remove('border-[#7E8696]');
+                box.classList.add('border-[#4DA3FF]', 'bg-[#4DA3FF]');
+                icon.classList.remove('hidden');
+                showToast('SW Audio Decoder: ON');
+            } else {
+                box.classList.remove('border-[#4DA3FF]', 'bg-[#4DA3FF]');
+                box.classList.add('border-[#7E8696]');
+                icon.classList.add('hidden');
+                showToast('SW Audio Decoder: OFF');
+            }
+        }
+
+        function handleAudioSubAction(label) {
+            showToast(label);
+        }
+
+        // --- SUBTITLE TRACK RIGHT PANEL LOGIC ---
+        function openSubtitleDrawer(e) {
+            e.stopPropagation();
+            if (isDrawerOpen) setDrawerState(false);
+            isHudVisible = false;
+            document.getElementById('controls-hud').classList.add('hud-hidden');
+
+            isSubtitleDrawerOpen = true;
+            document.getElementById('subtitle-track-backdrop').classList.remove('hidden');
+        }
+
+        function closeSubtitleDrawer(e) {
+            if (e) e.stopPropagation();
+            isSubtitleDrawerOpen = false;
+            document.getElementById('subtitle-track-backdrop').classList.add('hidden');
+            isHudVisible = false;
+            document.getElementById('controls-hud').classList.add('hud-hidden');
+        }
+
+        function selectSubtitleTrack(trackKey) {
+            selectedSubtitleTrack = trackKey;
+            const tracks = ['track1', 'track2', 'disable'];
+            tracks.forEach((key) => {
+                const circle = document.getElementById(`sub-radio-${key}`);
+                const dot = circle.querySelector('span');
+                if (key === trackKey) {
+                    circle.classList.remove('border-[#7E8696]');
+                    circle.classList.add('border-[#4DA3FF]');
+                    dot.classList.remove('hidden');
+                    dot.classList.add('block');
+                } else {
+                    circle.classList.remove('border-[#4DA3FF]');
+                    circle.classList.add('border-[#7E8696]');
+                    dot.classList.remove('block');
+                    dot.classList.add('hidden');
+                }
+            });
+
+            const subLayer = document.getElementById('subtitle-layer');
+            const subText = document.getElementById('subtitle-text');
+
+            if (trackKey === 'track1') {
+                subLayer.classList.remove('hidden');
+                subText.textContent = "What'd he say?";
+                showToast('Subtitle: Track 1 - English');
+            } else if (trackKey === 'track2') {
+                subLayer.classList.remove('hidden');
+                subText.textContent = 'उसने क्या कहा?';
+                showToast('Subtitle: Track 2 - Hindi');
+            } else {
+                subLayer.classList.add('hidden');
+                showToast('Subtitles: Disabled');
+            }
+        }
+
+        function adjustSubSync(delta) {
+            subSyncOffset = Math.round((subSyncOffset + delta) * 10) / 10;
+            const formatted = `${subSyncOffset > 0 ? '+' : ''}${subSyncOffset.toFixed(1)}s`;
+            document.getElementById('sub-sync-value').textContent = formatted;
+            showToast(`Subtitle Sync: ${formatted}`);
+        }
+
+        function adjustSubSpeed(delta) {
+            subSpeedPercent = Math.max(50, Math.min(200, subSpeedPercent + delta));
+            document.getElementById('sub-speed-value').textContent = `${subSpeedPercent}%`;
+            showToast(`Subtitle Speed: ${subSpeedPercent}%`);
+        }
+
+        // --- THREE-DOT MORE OPTIONS RIGHT PANEL LOGIC ---
+        function openMoreDrawer(e) {
+            e.stopPropagation();
+            if (isDrawerOpen) setDrawerState(false);
+            isHudVisible = false;
+            document.getElementById('controls-hud').classList.add('hud-hidden');
+
+            isMoreDrawerOpen = true;
+            document.getElementById('more-options-backdrop').classList.remove('hidden');
+        }
+
+        function closeMoreDrawer(e) {
+            if (e) e.stopPropagation();
+            isMoreDrawerOpen = false;
+            document.getElementById('more-options-backdrop').classList.add('hidden');
+            // Keep all other HUD controls hidden when closing More Options by tapping outside
+            isHudVisible = false;
+            document.getElementById('controls-hud').classList.add('hud-hidden');
+        }
+
+        function handleMoreAction(label) {
+            showToast(label);
+        }
+
+        function toggleMoreSwitch(key) {
+            if (key === 'videoDisplay') {
+                videoDisplayEnabled = !videoDisplayEnabled;
+                const knob = document.getElementById('knob-video-display');
+                const track = document.getElementById('toggle-video-display');
+                knob.classList.toggle('translate-x-5', videoDisplayEnabled);
+                knob.classList.toggle('translate-x-0', !videoDisplayEnabled);
+                track.classList.toggle('bg-[#398bff]/45', videoDisplayEnabled);
+                track.classList.toggle('bg-white/20', !videoDisplayEnabled);
+                showToast(`Video Display: ${videoDisplayEnabled ? 'ON' : 'OFF'}`);
+            } else if (key === 'shortcuts') {
+                shortcutsEnabled = !shortcutsEnabled;
+                const knob = document.getElementById('knob-shortcuts');
+                const track = document.getElementById('toggle-shortcuts');
+                knob.classList.toggle('translate-x-5', shortcutsEnabled);
+                knob.classList.toggle('translate-x-0', !shortcutsEnabled);
+                track.classList.toggle('bg-[#398bff]/45', shortcutsEnabled);
+                track.classList.toggle('bg-white/20', !shortcutsEnabled);
+                showToast(`Shortcuts: ${shortcutsEnabled ? 'ON' : 'OFF'}`);
+            }
+        }
+
+        // --- POPUP SHEET ---
+        function openSheet(type) {
+            const sheet = document.getElementById('player-sheet');
+            const title = document.getElementById('sheet-title');
+            const body = document.getElementById('sheet-body');
+
+            if (type === 'audio') {
+                title.textContent = 'Audio Track';
+                body.innerHTML = `
+                    <button onclick="selectOption('Audio: Hindi 5.1')" class="w-full text-left px-3 py-2 rounded-lg bg-nexa-blue/15 text-nexa-blue font-medium">● Hindi (5.1 Surround)</button>
+                    <button onclick="selectOption('Audio: English 5.1')" class="w-full text-left px-3 py-2 rounded-lg hover:bg-white/5 text-nexa-textMain">○ English (5.1 Surround)</button>
+                `;
+            } else if (type === 'subtitles') {
+                title.textContent = 'Subtitles';
+                body.innerHTML = `
+                    <button onclick="selectOption('Subtitles: English')" class="w-full text-left px-3 py-2 rounded-lg bg-nexa-blue/15 text-nexa-blue font-medium">● English [CC]</button>
+                    <button onclick="selectOption('Subtitles: Off')" class="w-full text-left px-3 py-2 rounded-lg hover:bg-white/5 text-nexa-textMain">○ Disable Subtitles</button>
+                `;
+            } else {
+                title.textContent = 'Player Options';
+                body.innerHTML = `
+                    <button onclick="selectOption('Media Info: 1080p x264')" class="w-full text-left px-3 py-2 rounded-lg hover:bg-white/5 text-nexa-textMain">Media Information</button>
+                    <button onclick="selectOption('Playback Settings')" class="w-full text-left px-3 py-2 rounded-lg hover:bg-white/5 text-nexa-textMain">Playback Settings</button>
+                `;
+            }
+            sheet.classList.remove('hidden');
+        }
+
+        function selectOption(msg) {
+            closeSheet();
+            showToast(msg);
+        }
+
+        function closeSheet() {
+            document.getElementById('player-sheet').classList.add('hidden');
+        }
+    </script>
+</body>
+</html>

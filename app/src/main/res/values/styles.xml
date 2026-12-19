@@ -1,0 +1,115 @@
+<resources>
+    <style name="AppTheme" parent="Theme.MaterialComponents.NoActionBar">
+        <item name="colorPrimary">@color/nexa_blue</item>
+        <item name="colorPrimaryDark">@color/nexa_bg</item>
+        <item name="colorSecondary">@color/nexa_blue</item>
+        <item name="colorSecondaryVariant">@color/nexa_blue_secondary</item>
+        <item name="colorAccent">@color/nexa_blue_light</item>
+        <item name="colorControlHighlight">@color/nexa_ripple</item>
+        <item name="android:colorActivatedHighlight">@color/nexa_selection_gray</item>
+        <item name="android:colorFocusedHighlight">@color/nexa_selection_gray</item>
+        <item name="colorSurface">@color/nexa_surface_elevated</item>
+        <item name="colorOnSurface">@color/nexa_text_primary</item>
+        <item name="android:windowBackground">@color/nexa_bg</item>
+        <item name="android:statusBarColor">@color/nexa_bg</item>
+        <item name="android:navigationBarColor">@color/nexa_bar</item>
+        <item name="android:fontFamily">@font/inter</item>
+        <item name="fontFamily">@font/inter</item>
+        <item name="android:textColorPrimary">@color/nexa_text_primary</item>
+        <item name="android:textColorSecondary">@color/nexa_text_secondary</item>
+        <item name="android:popupMenuStyle">@style/NexaPopupMenu</item>
+        <item name="popupMenuStyle">@style/NexaPopupMenu</item>
+        <item name="alertDialogTheme">@style/NexaDialogTheme</item>
+        <item name="android:alertDialogTheme">@style/NexaDialogTheme</item>
+        <item name="bottomSheetDialogTheme">@style/NexaBottomSheetTheme</item>
+    </style>
+
+    <style name="SplashTheme" parent="AppTheme">
+        <item name="android:windowBackground">@drawable/bg_launch_splash</item>
+    </style>
+
+    <style name="PlayerTheme" parent="Theme.MaterialComponents.NoActionBar">
+        <item name="colorPrimary">@color/nexa_blue</item>
+        <item name="colorSecondary">@color/nexa_blue</item>
+        <item name="colorSecondaryVariant">@color/nexa_blue_secondary</item>
+        <item name="colorAccent">@color/nexa_blue_light</item>
+        <item name="colorControlHighlight">@color/nexa_ripple</item>
+        <item name="android:colorActivatedHighlight">@color/nexa_selection_gray</item>
+        <item name="android:colorFocusedHighlight">@color/nexa_selection_gray</item>
+        <item name="colorSurface">@color/nexa_surface_elevated</item>
+        <item name="colorOnSurface">@color/nexa_text_primary</item>
+        <item name="android:windowBackground">#000000</item>
+        <item name="android:windowFullscreen">true</item>
+        <item name="android:windowAnimationStyle">@style/PlayerWindowAnimation</item>
+        <item name="android:windowDrawsSystemBarBackgrounds">true</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:fontFamily">@font/inter</item>
+        <item name="fontFamily">@font/inter</item>
+        <item name="android:textColorPrimary">@color/nexa_text_primary</item>
+        <item name="android:textColorSecondary">@color/nexa_text_secondary</item>
+        <item name="alertDialogTheme">@style/NexaDialogTheme</item>
+        <item name="android:alertDialogTheme">@style/NexaDialogTheme</item>
+    </style>
+
+    <style name="PlayerWindowAnimation" parent="@android:style/Animation.Activity">
+        <item name="android:activityOpenEnterAnimation">@anim/player_fade_in</item>
+        <item name="android:activityOpenExitAnimation">@anim/player_fade_out</item>
+        <item name="android:activityCloseEnterAnimation">@anim/player_fade_in</item>
+        <item name="android:activityCloseExitAnimation">@anim/player_fade_out</item>
+    </style>
+
+    <style name="NexaDialogTheme" parent="ThemeOverlay.MaterialComponents.Dialog.Alert">
+        <item name="colorPrimary">@color/nexa_blue</item>
+        <item name="colorSecondary">@color/nexa_blue</item>
+        <item name="colorAccent">@color/nexa_blue_light</item>
+        <item name="colorControlHighlight">@color/nexa_ripple</item>
+        <item name="colorSurface">@color/nexa_surface_elevated</item>
+        <item name="colorOnSurface">@color/nexa_text_primary</item>
+        <item name="android:fontFamily">@font/inter</item>
+        <item name="fontFamily">@font/inter</item>
+        <item name="android:windowBackground">@drawable/bg_dialog_rounded</item>
+        <item name="android:textColorPrimary">@color/nexa_text_primary</item>
+        <item name="android:textColorSecondary">@color/nexa_text_secondary</item>
+        <item name="buttonBarPositiveButtonStyle">@style/NexaDialogBtn</item>
+        <item name="buttonBarNegativeButtonStyle">@style/NexaDialogBtnMuted</item>
+        <item name="buttonBarNeutralButtonStyle">@style/NexaDialogBtn</item>
+    </style>
+
+    <style name="NexaDialogBtn" parent="Widget.MaterialComponents.Button.TextButton.Dialog">
+        <item name="android:textColor">@color/nexa_blue_light</item>
+        <item name="android:textAllCaps">false</item>
+        <item name="android:fontFamily">@font/inter</item>
+    </style>
+
+    <style name="NexaDialogBtnMuted" parent="Widget.MaterialComponents.Button.TextButton.Dialog">
+        <item name="android:textColor">@color/nexa_text_secondary</item>
+        <item name="android:textAllCaps">false</item>
+        <item name="android:fontFamily">@font/inter</item>
+    </style>
+
+    <style name="NexaPopupMenu" parent="Widget.MaterialComponents.PopupMenu">
+        <item name="android:popupBackground">@drawable/bg_popup_dark</item>
+    </style>
+
+    <style name="NexaPopupOverlay" parent="ThemeOverlay.MaterialComponents.Dark">
+        <item name="android:colorBackground">@color/nexa_surface_elevated</item>
+        <item name="android:textColorPrimary">@color/nexa_text_primary</item>
+        <item name="android:textColor">@color/nexa_text_primary</item>
+        <item name="android:fontFamily">@font/inter</item>
+        <item name="android:popupBackground">@drawable/bg_popup_dark</item>
+        <item name="android:popupMenuStyle">@style/NexaPopupMenu</item>
+        <item name="popupMenuStyle">@style/NexaPopupMenu</item>
+    </style>
+
+    <style name="NexaBottomSheetTheme" parent="Theme.MaterialComponents.BottomSheetDialog">
+        <item name="enableEdgeToEdge">true</item>
+        <item name="android:windowDrawsSystemBarBackgrounds">true</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:enforceNavigationBarContrast">false</item>
+        <item name="android:enforceStatusBarContrast">false</item>
+        <item name="paddingBottomSystemWindowInsets">false</item>
+        <item name="android:fontFamily">@font/inter</item>
+    </style>
+</resources>

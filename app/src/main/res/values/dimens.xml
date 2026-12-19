@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <dimen name="player_panel_height">48dp</dimen>
+    <dimen name="player_panel_btn_width">44dp</dimen>
+    <dimen name="player_panel_edge_width">44dp</dimen>
+    <dimen name="player_panel_play_width">52dp</dimen>
+    <dimen name="player_panel_margin_bottom">12dp</dimen>
+    <dimen name="player_bottom_controls_padding_bottom">0dp</dimen>
+    <dimen name="player_action_btn_size">34dp</dimen>
+    <dimen name="player_action_icon_pad">8dp</dimen>
+    <dimen name="player_top_btn_size">38dp</dimen>
+    <dimen name="player_top_icon_pad">9dp</dimen>
+</resources>

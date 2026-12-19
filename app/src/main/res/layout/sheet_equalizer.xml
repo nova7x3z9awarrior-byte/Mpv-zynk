@@ -1,0 +1,128 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:background="@drawable/bg_sheet_dark"
+    android:orientation="vertical"
+    android:paddingHorizontal="14dp"
+    android:paddingTop="10dp"
+    android:paddingBottom="12dp">
+
+    <View
+        android:layout_width="34dp"
+        android:layout_height="3.5dp"
+        android:layout_gravity="center_horizontal"
+        android:background="@color/nexa_border" />
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="38dp"
+        android:layout_marginTop="4dp"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <TextView
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:text="10-Band Equalizer"
+            android:textColor="@color/nexa_text_primary"
+            android:textSize="15.5sp"
+            android:textStyle="bold" />
+
+        <Switch
+            android:id="@+id/swEqEnabled"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:checked="true" />
+    </LinearLayout>
+
+    <HorizontalScrollView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="4dp"
+        android:scrollbars="none">
+
+        <LinearLayout
+            android:id="@+id/eqQuickChips"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal">
+
+            <TextView
+                android:id="@+id/btnEqPresets"
+                android:layout_width="wrap_content"
+                android:layout_height="30dp"
+                android:layout_marginEnd="6dp"
+                android:background="@drawable/bg_chip_pill"
+                android:gravity="center"
+                android:paddingHorizontal="10dp"
+                android:text="Presets ▾"
+                android:textColor="@color/nexa_text_primary"
+                android:textSize="11.5sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/btnEqBassBoost"
+                android:layout_width="wrap_content"
+                android:layout_height="30dp"
+                android:layout_marginEnd="6dp"
+                android:background="@drawable/bg_chip_pill"
+                android:gravity="center"
+                android:paddingHorizontal="10dp"
+                android:text="Bass +"
+                android:textColor="@color/nexa_text_primary"
+                android:textSize="11.5sp" />
+
+            <TextView
+                android:id="@+id/btnEqTrebleBoost"
+                android:layout_width="wrap_content"
+                android:layout_height="30dp"
+                android:layout_marginEnd="6dp"
+                android:background="@drawable/bg_chip_pill"
+                android:gravity="center"
+                android:paddingHorizontal="10dp"
+                android:text="Vocal / Treble +"
+                android:textColor="@color/nexa_text_primary"
+                android:textSize="11.5sp" />
+
+            <TextView
+                android:id="@+id/btnEqSavePreset"
+                android:layout_width="wrap_content"
+                android:layout_height="30dp"
+                android:layout_marginEnd="6dp"
+                android:background="@drawable/bg_chip_pill"
+                android:gravity="center"
+                android:paddingHorizontal="10dp"
+                android:text="Save"
+                android:textColor="@color/nexa_blue_light"
+                android:textSize="11.5sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/btnEqReset"
+                android:layout_width="wrap_content"
+                android:layout_height="30dp"
+                android:background="@drawable/bg_chip_pill"
+                android:gravity="center"
+                android:paddingHorizontal="10dp"
+                android:text="Flat"
+                android:textColor="@color/nexa_text_secondary"
+                android:textSize="11.5sp" />
+        </LinearLayout>
+    </HorizontalScrollView>
+
+    <com.nexaplay.video.MaxHeightScrollView
+        android:id="@+id/eqScroll"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="6dp"
+        android:scrollbars="none">
+
+        <LinearLayout
+            android:id="@+id/eqBandsContainer"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical" />
+    </com.nexaplay.video.MaxHeightScrollView>
+</LinearLayout>

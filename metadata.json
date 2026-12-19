@@ -1,0 +1,8 @@
+{
+  "name": "Zynk Player",
+  "description": "Feature-rich Android video player powered by LibVLC with gesture controls, subtitles, audio tracks, background play, PiP, and AES-256 private vault.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

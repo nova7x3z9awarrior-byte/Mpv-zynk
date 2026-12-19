@@ -1,0 +1,526 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Vault - Enter your PIN</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Roboto:wght@400;500;700&display=swap" rel="stylesheet">
+  <style>
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+      user-select: none;
+    }
+
+    body {
+      margin: 0;
+      padding: 0;
+      background-color: #090a0d;
+      font-family: 'Roboto', 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      color: #E4E6EB;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 100vh;
+      min-height: 100dvh;
+      overflow: hidden;
+    }
+
+    /* Blinking cursor matching Android Vault PIN input */
+    @keyframes cursorBlink {
+      0%, 49% { opacity: 1; }
+      50%, 100% { opacity: 0; }
+    }
+
+    .pin-cursor {
+      animation: cursorBlink 1.05s infinite;
+    }
+
+    /* Subtle shake animation if needed */
+    @keyframes shakeHorizontal {
+      0%, 100% { transform: translateX(0); }
+      20%, 60% { transform: translateX(-6px); }
+      40%, 80% { transform: translateX(6px); }
+    }
+
+    .animate-shake {
+      animation: shakeHorizontal 0.35s ease-in-out;
+    }
+
+    /* Ripple & touch feedback */
+    .ripple-btn {
+      position: relative;
+      overflow: hidden;
+      transition: background-color 0.15s ease, transform 0.08s ease;
+    }
+    .ripple-btn:active {
+      background-color: rgba(255, 255, 255, 0.09);
+      transform: scale(0.96);
+    }
+
+    /* Phone container responsive sizing */
+    .phone-viewport {
+      width: 100vw;
+      height: 100vh;
+      height: 100dvh;
+      background-color: #121318;
+      display: flex;
+      flex-direction: column;
+      position: relative;
+      overflow: hidden;
+    }
+
+    @media (min-width: 460px) {
+      .phone-viewport {
+        width: 375px;
+        height: 812px;
+        max-height: 94vh;
+        border-radius: 34px;
+        border: 1.5px solid #252834;
+        box-shadow: 0 28px 70px rgba(0, 0, 0, 0.75), 0 0 0 1px rgba(255, 255, 255, 0.03);
+      }
+    }
+  </style>
+</head>
+<body>
+
+  <!-- Real numeric input so mobile devices automatically open the native numeric keyboard -->
+  <input
+    id="hiddenPinInput"
+    type="tel"
+    inputmode="numeric"
+    pattern="[0-9]*"
+    maxlength="4"
+    autocomplete="one-time-code"
+    aria-label="Enter 4-digit PIN"
+    autofocus
+    class="fixed opacity-0 top-1/3 left-1/2 w-1 h-1 -z-10"
+  />
+
+  <!-- Clean App Viewport -->
+  <main id="phoneFrame" class="phone-viewport">
+
+    <!-- 1. APP HEADER BAR (Top-Left Back Arrow only) -->
+    <div class="w-full px-2 pt-3 pb-2 flex items-center justify-between shrink-0 z-20">
+      <button
+        id="topBackBtn"
+        type="button"
+        aria-label="Back"
+        class="ripple-btn w-11 h-11 rounded-full flex items-center justify-center text-[#E2E4E9] hover:bg-white/5 focus:outline-none"
+      >
+        <svg class="w-6 h-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+          <line x1="19" y1="12" x2="5" y2="12"></line>
+          <polyline points="12 19 5 12 12 5"></polyline>
+        </svg>
+      </button>
+    </div>
+
+    <!-- 2. MAIN LOCK SCREEN VIEW -->
+    <section
+      id="lockScreenView"
+      class="flex-1 flex flex-col items-center justify-start pt-[16vh] sm:pt-[124px] px-6 cursor-text transition-all duration-300"
+    >
+      <!-- Muted Slate/Indigo Outline Key Icon facing right -->
+      <div id="keyIconWrapper" class="mb-4 transition-transform duration-300">
+        <svg
+          width="54"
+          height="32"
+          viewBox="0 0 54 32"
+          fill="none"
+          xmlns="http://www.w3.org/2000/svg"
+          aria-hidden="true"
+        >
+          <!-- Outer Key Silhouette matching screenshot's thick rounded dark-slate stroke -->
+          <path
+            d="M14.5 5C8.70101 5 4 9.70101 4 15.5C4 21.299 8.70101 26 14.5 26C19.2248 26 23.2206 22.8788 24.5396 18.5833H37.5V23.5C37.5 24.3284 38.1716 25 39 25H44.5C45.3284 25 46 24.3284 46 23.5V18.5833H48.5C49.3284 18.5833 50 17.9118 50 17.0833V13.9167C50 13.0882 49.3284 12.4167 48.5 12.4167H24.5396C23.2206 8.12119 19.2248 5 14.5 5Z"
+            stroke="#4B556E"
+            stroke-width="3.6"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+          />
+          <!-- Inner Circular Hole on Left Bow -->
+          <circle
+            cx="14.5"
+            cy="15.5"
+            r="3.8"
+            stroke="#4B556E"
+            stroke-width="3.2"
+          />
+          <!-- Inner notch between the two downward teeth -->
+          <line
+            x1="41.75"
+            y1="19"
+            x2="41.75"
+            y2="24"
+            stroke="#121318"
+            stroke-width="2.4"
+            stroke-linecap="round"
+          />
+        </svg>
+      </div>
+
+      <!-- Heading Text: 'Enter your PIN' -->
+      <h1 id="pinHeading" class="text-[20px] font-normal tracking-[0.01em] text-[#E4E6EB] mb-8 text-center">
+        Enter your PIN
+      </h1>
+
+      <!-- 4-Digit PIN Underline Slots -->
+      <div
+        id="pinSlotsContainer"
+        role="group"
+        aria-label="4-digit PIN entry"
+        class="flex items-center justify-center gap-3"
+      >
+        <!-- Slot 0 -->
+        <div
+          data-slot="0"
+          class="pin-slot w-[50px] h-[44px] flex flex-col items-center justify-end pb-2 border-b-[2px] border-[#5E81F4] transition-colors duration-150 relative"
+        >
+          <span class="slot-content text-[21px] font-medium text-[#F1F3F7] leading-none h-[22px] flex items-center justify-center">
+            <span class="pin-cursor w-[1.8px] h-[21px] bg-[#E6E8EE] inline-block"></span>
+          </span>
+        </div>
+
+        <!-- Slot 1 -->
+        <div
+          data-slot="1"
+          class="pin-slot w-[50px] h-[44px] flex flex-col items-center justify-end pb-2 border-b-[2px] border-[#7A7E87] transition-colors duration-150 relative"
+        >
+          <span class="slot-content text-[21px] font-medium text-[#F1F3F7] leading-none h-[22px] flex items-center justify-center"></span>
+        </div>
+
+        <!-- Slot 2 -->
+        <div
+          data-slot="2"
+          class="pin-slot w-[50px] h-[44px] flex flex-col items-center justify-end pb-2 border-b-[2px] border-[#7A7E87] transition-colors duration-150 relative"
+        >
+          <span class="slot-content text-[21px] font-medium text-[#F1F3F7] leading-none h-[22px] flex items-center justify-center"></span>
+        </div>
+
+        <!-- Slot 3 -->
+        <div
+          data-slot="3"
+          class="pin-slot w-[50px] h-[44px] flex flex-col items-center justify-end pb-2 border-b-[2px] border-[#7A7E87] transition-colors duration-150 relative"
+        >
+          <span class="slot-content text-[21px] font-medium text-[#F1F3F7] leading-none h-[22px] flex items-center justify-center"></span>
+        </div>
+      </div>
+
+      <!-- Subtle helper / status line -->
+      <p id="statusHint" class="mt-5 text-[12px] text-[#6E7485] h-4 transition-opacity duration-200 opacity-0">
+        Tap to open keyboard &amp; enter 4-digit PIN
+      </p>
+    </section>
+
+    <!-- 3. UNLOCKED VAULT VIEW (Shown smoothly once 4 digits are entered) -->
+    <section
+      id="unlockedVaultView"
+      class="hidden flex-1 flex-col px-5 pt-2 pb-6 overflow-y-auto"
+    >
+      <div class="flex items-center justify-between mb-4">
+        <div>
+          <div class="flex items-center gap-2">
+            <span class="w-2 h-2 rounded-full bg-emerald-400"></span>
+            <h2 class="text-[19px] font-medium text-[#EAECEF]">Private Vault</h2>
+          </div>
+          <p class="text-[12px] text-[#7E8494] mt-0.5">Unlocked with PIN <span id="unlockedPinBadge" class="text-[#9AA8D6] font-mono">••••</span></p>
+        </div>
+        <button
+          id="lockAgainBtn"
+          type="button"
+          class="px-3.5 py-1.5 rounded-full bg-[#1E212B] hover:bg-[#272B38] border border-[#323748] text-[12px] font-medium text-[#D6DCF0] transition flex items-center gap-1.5"
+        >
+          <svg class="w-3.5 h-3.5 text-[#6C8EEF]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
+            <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
+          </svg>
+          Lock Vault
+        </button>
+      </div>
+
+      <!-- Clean Vault Categories Grid -->
+      <div class="grid grid-cols-2 gap-3 mb-4">
+        <div class="p-3.5 rounded-2xl bg-[#181A22] border border-[#242834] flex flex-col justify-between h-24">
+          <div class="w-8 h-8 rounded-xl bg-[#5E81F4]/15 text-[#6C8EEF] flex items-center justify-center">
+            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect>
+              <circle cx="8.5" cy="8.5" r="1.5"></circle>
+              <polyline points="21 15 16 10 5 21"></polyline>
+            </svg>
+          </div>
+          <div>
+            <div class="text-[13px] font-medium text-[#E4E6EB]">Hidden Photos</div>
+            <div class="text-[11px] text-[#7A8091]">24 encrypted items</div>
+          </div>
+        </div>
+
+        <div class="p-3.5 rounded-2xl bg-[#181A22] border border-[#242834] flex flex-col justify-between h-24">
+          <div class="w-8 h-8 rounded-xl bg-purple-500/15 text-purple-400 flex items-center justify-center">
+            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <polygon points="23 7 16 12 23 17 23 7"></polygon>
+              <rect x="1" y="5" width="15" height="14" rx="2" ry="2"></rect>
+            </svg>
+          </div>
+          <div>
+            <div class="text-[13px] font-medium text-[#E4E6EB]">Private Videos</div>
+            <div class="text-[11px] text-[#7A8091]">6 encrypted items</div>
+          </div>
+        </div>
+
+        <div class="p-3.5 rounded-2xl bg-[#181A22] border border-[#242834] flex flex-col justify-between h-24">
+          <div class="w-8 h-8 rounded-xl bg-amber-500/15 text-amber-400 flex items-center justify-center">
+            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+              <polyline points="14 2 14 8 20 8"></polyline>
+            </svg>
+          </div>
+          <div>
+            <div class="text-[13px] font-medium text-[#E4E6EB]">Secure Notes</div>
+            <div class="text-[11px] text-[#7A8091]">9 private notes</div>
+          </div>
+        </div>
+
+        <div class="p-3.5 rounded-2xl bg-[#181A22] border border-[#242834] flex flex-col justify-between h-24">
+          <div class="w-8 h-8 rounded-xl bg-emerald-500/15 text-emerald-400 flex items-center justify-center">
+            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
+              <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
+            </svg>
+          </div>
+          <div>
+            <div class="text-[13px] font-medium text-[#E4E6EB]">App Lock</div>
+            <div class="text-[11px] text-[#7A8091]">3 apps protected</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Quick Security Note -->
+      <div class="p-3.5 rounded-2xl bg-[#161820] border border-[#222632] flex items-center justify-between">
+        <div class="text-[12px] text-[#9BA1B2]">
+          Tap <span class="text-[#E4E6EB] font-medium">Lock Vault</span> or the back arrow anytime to return to the PIN screen.
+        </div>
+      </div>
+    </section>
+
+    <!-- Subtle Toast Notification -->
+    <div
+      id="androidToast"
+      class="pointer-events-none opacity-0 transition-opacity duration-200 absolute bottom-8 left-1/2 -translate-x-1/2 px-4 py-2 rounded-full bg-[#262934]/95 text-[#ECEEF4] text-[12px] shadow-lg border border-white/10 whitespace-nowrap z-40"
+    >
+      PIN cleared
+    </div>
+
+  </main>
+
+  <script>
+    (function () {
+      // State
+      let pinDigits = [];
+      let revealedIndex = -1;
+      let revealTimer = null;
+      let isUnlocked = false;
+
+      // DOM Elements
+      const hiddenInput = document.getElementById('hiddenPinInput');
+      const lockScreenView = document.getElementById('lockScreenView');
+      const unlockedVaultView = document.getElementById('unlockedVaultView');
+      const slotElements = Array.from(document.querySelectorAll('.pin-slot'));
+      const statusHint = document.getElementById('statusHint');
+      const toastEl = document.getElementById('androidToast');
+      const unlockedPinBadge = document.getElementById('unlockedPinBadge');
+
+      let toastTimer = null;
+      function showToast(message) {
+        toastEl.textContent = message;
+        toastEl.classList.remove('opacity-0');
+        toastEl.classList.add('opacity-100');
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => {
+          toastEl.classList.remove('opacity-100');
+          toastEl.classList.add('opacity-0');
+        }, 1600);
+      }
+
+      // Focus the hidden numeric input to bring up the mobile keyboard
+      function focusMobileKeyboard() {
+        if (!isUnlocked) {
+          hiddenInput.focus({ preventScroll: true });
+        }
+      }
+
+      // Render the 4 PIN slots accurately
+      function renderSlots() {
+        slotElements.forEach((slotEl, idx) => {
+          const contentEl = slotEl.querySelector('.slot-content');
+          const hasDigit = idx < pinDigits.length;
+          const isCurrentActive = !isUnlocked && idx === pinDigits.length;
+
+          // Underline color: Active slot gets periwinkle blue (#5E81F4), others get muted gray (#7A7E87)
+          if (isCurrentActive) {
+            slotEl.style.borderBottomColor = '#5E81F4';
+          } else {
+            slotEl.style.borderBottomColor = '#7A7E87';
+          }
+
+          // Slot inner content
+          if (hasDigit) {
+            if (idx === revealedIndex) {
+              // Briefly show typed digit in crisp white
+              contentEl.innerHTML = `<span class="text-[22px] font-normal text-[#F1F3F7]">${pinDigits[idx]}</span>`;
+            } else {
+              // Mask into crisp Vault white dot
+              contentEl.innerHTML = `<span class="w-[10px] h-[10px] rounded-full bg-[#ECEEF4] inline-block"></span>`;
+            }
+          } else if (isCurrentActive) {
+            // Blinking white vertical cursor line '|' centered above the blue underline
+            contentEl.innerHTML = `<span class="pin-cursor w-[1.8px] h-[21px] bg-[#E6E8EE] inline-block"></span>`;
+          } else {
+            contentEl.innerHTML = '';
+          }
+        });
+      }
+
+      // Handle adding a digit (0-9)
+      function appendDigit(digit) {
+        if (isUnlocked || pinDigits.length >= 4) return;
+        if (!/^[0-9]$/.test(digit)) return;
+
+        pinDigits.push(digit);
+        revealedIndex = pinDigits.length - 1;
+        hiddenInput.value = pinDigits.join('');
+
+        clearTimeout(revealTimer);
+        renderSlots();
+
+        // Mask the newly typed digit after 350ms
+        const currentIdx = revealedIndex;
+        revealTimer = setTimeout(() => {
+          if (revealedIndex === currentIdx) {
+            revealedIndex = -1;
+            renderSlots();
+          }
+        }, 350);
+
+        // Check if 4 digits entered -> unlock Vault smoothly
+        if (pinDigits.length === 4) {
+          const enteredPin = pinDigits.join('');
+          setTimeout(() => {
+            unlockVault(enteredPin);
+          }, 280);
+        }
+      }
+
+      // Handle Backspace
+      function deleteDigit() {
+        if (isUnlocked) return;
+        if (pinDigits.length === 0) return;
+
+        pinDigits.pop();
+        revealedIndex = -1;
+        clearTimeout(revealTimer);
+        hiddenInput.value = pinDigits.join('');
+        renderSlots();
+      }
+
+      // Reset PIN entry
+      function resetPin(showFeedback = false) {
+        pinDigits = [];
+        revealedIndex = -1;
+        clearTimeout(revealTimer);
+        hiddenInput.value = '';
+        renderSlots();
+        if (showFeedback) {
+          showToast('PIN cleared');
+        }
+      }
+
+      // Unlock Vault state
+      function unlockVault(pin) {
+        isUnlocked = true;
+        hiddenInput.blur();
+        unlockedPinBadge.textContent = pin;
+        lockScreenView.classList.add('hidden');
+        unlockedVaultView.classList.remove('hidden');
+        unlockedVaultView.classList.add('flex');
+        showToast('Vault unlocked');
+      }
+
+      // Lock Vault state
+      function lockVault() {
+        isUnlocked = false;
+        unlockedVaultView.classList.add('hidden');
+        unlockedVaultView.classList.remove('flex');
+        lockScreenView.classList.remove('hidden');
+        resetPin(false);
+        focusMobileKeyboard();
+      }
+
+      // Focus native mobile keyboard whenever user taps anywhere on the lock screen
+      lockScreenView.addEventListener('click', () => {
+        if (!isUnlocked) {
+          focusMobileKeyboard();
+          statusHint.classList.remove('opacity-0');
+          statusHint.classList.add('opacity-100');
+        }
+      });
+
+      // Physical Keyboard support (0-9, Backspace, Escape)
+      document.addEventListener('keydown', (e) => {
+        if (isUnlocked) {
+          if (e.key === 'Escape') lockVault();
+          return;
+        }
+        if (e.key >= '0' && e.key <= '9') {
+          e.preventDefault();
+          appendDigit(e.key);
+        } else if (e.key === 'Backspace' || e.key === 'Delete') {
+          e.preventDefault();
+          deleteDigit();
+        } else if (e.key === 'Escape') {
+          e.preventDefault();
+          resetPin(true);
+        }
+      });
+
+      // Sync native mobile keyboard input
+      hiddenInput.addEventListener('input', (e) => {
+        const raw = (e.target.value || '').replace(/\D/g, '').slice(0, 4);
+        if (raw.length > pinDigits.length) {
+          for (let i = pinDigits.length; i < raw.length; i++) {
+            appendDigit(raw[i]);
+          }
+        } else if (raw.length < pinDigits.length) {
+          while (pinDigits.length > raw.length) {
+            deleteDigit();
+          }
+        }
+        hiddenInput.value = pinDigits.join('');
+      });
+
+      // Top-left back arrow interaction
+      document.getElementById('topBackBtn').addEventListener('click', () => {
+        if (isUnlocked) {
+          lockVault();
+        } else if (pinDigits.length > 0) {
+          resetPin(true);
+          focusMobileKeyboard();
+        } else {
+          focusMobileKeyboard();
+          showToast('Vault PIN required');
+        }
+      });
+
+      document.getElementById('lockAgainBtn').addEventListener('click', () => {
+        lockVault();
+      });
+
+      // Initial render & auto-focus native keyboard
+      renderSlots();
+      window.addEventListener('load', focusMobileKeyboard);
+    })();
+  </script>
+</body>
+</html>
