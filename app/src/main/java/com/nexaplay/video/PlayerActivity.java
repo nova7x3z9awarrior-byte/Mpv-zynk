@@ -170,6 +170,7 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
     private double lastAppliedSpeed = Double.NaN;
     private boolean hasAdjustedBrightnessThisSession = false;
     private float lastGestureBrightness = -1f;
+    private long lastDisplayedPosSec = -1L;
     private int activeMpvSubId = -1;
     private String lastMpvSourceType = "file";
     private String currentMpvSubText = "";
@@ -1056,10 +1057,14 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
             updateOverlaySubtitleAt(posMs);
         }
         long now = SystemClock.elapsedRealtime();
-        if (!isDraggingSeek && !isSwipeSeeking && !seekCoordinator.shouldIgnoreTimeChanged(posMs, now)) {
+        if (hudControlsShowing && !isDraggingSeek && !isSwipeSeeking && !seekCoordinator.shouldIgnoreTimeChanged(posMs, now)) {
             if (seekBar != null) seekBar.setProgress((int) posMs);
-            if (tvCurrentTime != null) tvCurrentTime.setText(fmt(posMs));
-            if (tvRemainingTime != null) tvRemainingTime.setText(formatEndTime(posMs, totalLen));
+            long sec = Math.max(0L, posMs) / 1000L;
+            if (sec != lastDisplayedPosSec) {
+                lastDisplayedPosSec = sec;
+                if (tvCurrentTime != null) tvCurrentTime.setText(fmt(posMs));
+                if (tvRemainingTime != null) tvRemainingTime.setText(formatEndTime(posMs, totalLen));
+            }
         }
     }
 
@@ -1169,7 +1174,7 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
         if (mpv == null) return;
         try {
             mpv.setPropertyString("vd-lavc-skiploopfilter", isSw ? "nonkey" : "default");
-            mpv.setPropertyString("framedrop", isSw ? "decoder+vo" : "vo");
+            mpv.setPropertyString("framedrop", "vo");
         } catch (Throwable ignored) {}
     }
 
@@ -3745,6 +3750,7 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
                 mpv.setPropertyString("hwdec", wantHwdec);
                 lastAppliedHwdec = wantHwdec;
             } catch (Throwable ignored) {}
+            applySwPerformanceTuning(mode == MediaProbeHelper.DECODER_SW);
             // Re-seek gently so the decoder swap takes effect on the next frame immediately
             long pos = getCurrentPositionMs();
             if (pos > 0L) dispatchMpvSeek(pos, true);
@@ -4285,6 +4291,8 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && isInPictureInPictureMode()) return;
         handler.removeCallbacks(hideRun);
         hudControlsShowing = true;
+        lastDisplayedPosSec = -1L;
+        updateSeekUi(getCurrentPositionMs(), getTotalLengthMs());
         showSystemBars();
         if (controlsOverlay != null) {
             controlsOverlay.animate().cancel();

@@ -193,7 +193,6 @@ public final class NexaPlaybackEngineHolder {
 
             // Low-end & 10-bit HDR GPU optimization
             instance.setOptionString("profile", "fast");
-            instance.setOptionString("gpu-dumb-mode", "yes");
             instance.setOptionString("opengl-pbo", "no");
             instance.setOptionString("scale", "bilinear");
             instance.setOptionString("cscale", "bilinear");
@@ -208,10 +207,8 @@ public final class NexaPlaybackEngineHolder {
             instance.setOptionString("target-colorspace-hint", "no");
             instance.setOptionString("framedrop", "vo");
             instance.setOptionString("video-sync", "audio");
-            int swThreads = Math.max(2, Math.min(4, Runtime.getRuntime().availableProcessors() / 2));
-            instance.setOptionString("vd-lavc-threads", String.valueOf(swThreads));
+            instance.setOptionString("vd-lavc-threads", "0");
             instance.setOptionString("vd-lavc-fast", "yes");
-            instance.setOptionString("vd-lavc-dr", "yes");
             instance.setOptionString("sws-fast", "yes");
 
             // Persistent GPU shader cache avoids recompiling GLSL shaders on every start
