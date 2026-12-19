@@ -5,7 +5,7 @@ package com.nexaplay.video;
  * throttles & coalesces rapid consecutive seeks, and filters stale libmpv time-pos ticks.
  */
 final class SeekCoordinator {
-    static final long SEEK_COOLDOWN_MS = 110L;
+    static final long SEEK_COOLDOWN_MS = 180L;
     static final long STALE_GUARD_MS = 750L;
     static final long CONVERGENCE_TOLERANCE_MS = 1500L;
 

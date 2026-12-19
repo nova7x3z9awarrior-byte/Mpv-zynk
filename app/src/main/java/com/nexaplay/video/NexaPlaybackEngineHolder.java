@@ -157,12 +157,14 @@ public final class NexaPlaybackEngineHolder {
     private boolean headlessMode = false;
     @Nullable private MPVLib.EventObserver headlessObserver;
 
+    public String lastAppliedAf = "";
+
     public static String mpvAudioOutputValue(int audioOutMode) {
         switch (audioOutMode) {
             case 1: return "opensles,audiotrack";
             case 2: return "audiotrack";
             case 0:
-            default: return "audiotrack,opensles";
+            default: return "aaudio,audiotrack,opensles";
         }
     }
 
@@ -188,7 +190,10 @@ public final class NexaPlaybackEngineHolder {
             instance.setOptionString("input-vo-keyboard", "no");
             instance.setOptionString("save-position-on-quit", "no");
 
-            // Low-end CPU/GPU optimization
+            // Low-end & 10-bit HDR GPU optimization
+            instance.setOptionString("profile", "fast");
+            instance.setOptionString("gpu-dumb-mode", "yes");
+            instance.setOptionString("opengl-pbo", "no");
             instance.setOptionString("scale", "bilinear");
             instance.setOptionString("cscale", "bilinear");
             instance.setOptionString("dscale", "bilinear");
@@ -197,29 +202,36 @@ public final class NexaPlaybackEngineHolder {
             instance.setOptionString("linear-downscaling", "no");
             instance.setOptionString("sigmoid-upscaling", "no");
             instance.setOptionString("deband", "no");
+            instance.setOptionString("hdr-compute-peak", "no");
+            instance.setOptionString("tone-mapping", "clip");
+            instance.setOptionString("target-colorspace-hint", "no");
             instance.setOptionString("framedrop", "vo");
             instance.setOptionString("video-sync", "audio");
             instance.setOptionString("vd-lavc-threads", "0");
             instance.setOptionString("vd-lavc-fast", "yes");
 
-            // Fast, smooth seeking with low RAM cache footprint
+            // Fast, smooth seeking with balanced cache for 10-bit / high-bitrate files
             instance.setOptionString("cache", "yes");
-            instance.setOptionString("demuxer-max-bytes", "24MiB");
-            instance.setOptionString("demuxer-max-back-bytes", "12MiB");
-            instance.setOptionString("demuxer-readahead-secs", "5");
+            instance.setOptionString("demuxer-max-bytes", "32MiB");
+            instance.setOptionString("demuxer-max-back-bytes", "16MiB");
+            instance.setOptionString("demuxer-readahead-secs", "10");
+            instance.setOptionString("demuxer-seekable-cache", "yes");
+            instance.setOptionString("cache-pause", "yes");
+            instance.setOptionString("cache-pause-wait", "1");
             instance.setOptionString("hr-seek", "no");
             instance.setOptionString("hr-seek-framedrop", "yes");
 
-            // HW/SW decoding (Auto uses auto-safe -> MediaCodec HW with native SW fallback)
+            // HW/SW decoding (Auto prefers MediaCodec zero-copy -> copy -> SW)
             instance.setOptionString("hwdec", MediaProbeHelper.mpvHwdecValue(prefs.getDecoderMode()));
             instance.setOptionString("hwdec-codecs", "all");
+            instance.setOptionString("hwdec-software-fallback", "yes");
 
-            // Audio: zero click/pop startup & seek, native boost up to 200%
+            // Audio: zero click/pop startup & resume, native boost up to 200%
             instance.setOptionString("ao", mpvAudioOutputValue(prefs.getAudioOutputMode()));
-            instance.setOptionString("audio-stream-silence", "yes");
-            instance.setOptionString("audio-wait-open", "0.04");
+            instance.setOptionString("audio-stream-silence", "no");
+            instance.setOptionString("audio-wait-open", "0.15");
             instance.setOptionString("volume-max", "200");
-            instance.setOptionString("audio-pitch-correction", prefs.isPitchPreserveSpeed() ? "yes" : "no");
+            instance.setOptionString("audio-pitch-correction", "no");
             if (prefs.isSwAudioDecoder()) {
                 instance.setOptionString("ad-lavc-threads", "0");
             }
@@ -349,7 +361,10 @@ public final class NexaPlaybackEngineHolder {
                 preOut[0] = prefs.getEqPreAmp();
             }
             String af = NexaAudioFxHelper.buildMpvAudioFilter(prefs.isStereoMono(), preset, preOut[0], amps);
-            instance.setPropertyString("af", af);
+            if (!af.equals(lastAppliedAf)) {
+                instance.setPropertyString("af", af);
+                lastAppliedAf = af;
+            }
         } catch (Throwable ignored) {}
     }
 
@@ -790,6 +805,7 @@ public final class NexaPlaybackEngineHolder {
         externalSubtitleName = null;
         usingExternalSubtitle = false;
         hwdecCurrent = null;
+        lastAppliedAf = "";
         lastPosMs = 0L;
         cleanupTempFiles();
     }

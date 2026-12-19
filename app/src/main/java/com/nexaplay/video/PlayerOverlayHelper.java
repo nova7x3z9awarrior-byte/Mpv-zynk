@@ -9,9 +9,11 @@ import android.graphics.drawable.GradientDrawable;
 import android.text.TextUtils;
 import android.util.TypedValue;
 import android.view.Gravity;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewOutlineProvider;
+import android.view.ViewParent;
 import android.widget.CheckBox;
 import android.widget.FrameLayout;
 import android.widget.GridLayout;
@@ -509,18 +511,48 @@ final class PlayerOverlayHelper {
         root.addView(headerRow, hlp);
 
         final int maxQueueHeightPx = Math.max(1, Math.round(act.getResources().getDisplayMetrics().heightPixels * 0.42f));
+        final int minRowHeightPx = UiHelper.dp(act, 68);
+        final int[] entryCountRef = new int[]{0};
+        final boolean[] heightLockedRef = new boolean[]{false};
         RecyclerView rv = new RecyclerView(act) {
             @Override
             protected void onMeasure(int widthSpec, int heightSpec) {
                 int mode = MeasureSpec.getMode(heightSpec);
                 int size = MeasureSpec.getSize(heightSpec);
                 int capped = (mode == MeasureSpec.UNSPECIFIED) ? maxQueueHeightPx : Math.min(size, maxQueueHeightPx);
-                super.onMeasure(widthSpec, MeasureSpec.makeMeasureSpec(capped, MeasureSpec.AT_MOST));
+                boolean overflowByCount = entryCountRef[0] > 0 && (long) entryCountRef[0] * minRowHeightPx >= capped;
+                if (overflowByCount || heightLockedRef[0]) {
+                    super.onMeasure(widthSpec, MeasureSpec.makeMeasureSpec(capped, MeasureSpec.EXACTLY));
+                } else {
+                    super.onMeasure(widthSpec, MeasureSpec.makeMeasureSpec(capped, MeasureSpec.AT_MOST));
+                    if (getMeasuredHeight() >= capped) {
+                        heightLockedRef[0] = true;
+                        super.onMeasure(widthSpec, MeasureSpec.makeMeasureSpec(capped, MeasureSpec.EXACTLY));
+                    }
+                }
+            }
+
+            @Override
+            public boolean dispatchTouchEvent(MotionEvent ev) {
+                int action = ev.getActionMasked();
+                ViewParent p = getParent();
+                if (p != null) {
+                    if (action == MotionEvent.ACTION_DOWN || action == MotionEvent.ACTION_MOVE) {
+                        boolean scrollable = heightLockedRef[0] || canScrollVertically(1) || canScrollVertically(-1);
+                        if (scrollable) {
+                            p.requestDisallowInterceptTouchEvent(true);
+                        }
+                    } else if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+                        p.requestDisallowInterceptTouchEvent(false);
+                    }
+                }
+                return super.dispatchTouchEvent(ev);
             }
         };
         LinearLayoutManager lm = new LinearLayoutManager(act);
         rv.setLayoutManager(lm);
-        rv.setNestedScrollingEnabled(true);
+        rv.setNestedScrollingEnabled(false);
+        rv.setOverScrollMode(View.OVER_SCROLL_IF_CONTENT_SCROLLS);
         rv.setItemAnimator(null);
 
         final float thumbRadius = UiHelper.dp(act, 10);
@@ -532,11 +564,14 @@ final class PlayerOverlayHelper {
         Runnable populateEntries = () -> {
             entries.clear();
             List<VideoItem> curList = PlaylistHolder.currentList;
-            if (curList == null) return;
-            for (int i = 0; i < curList.size(); i++) {
-                VideoItem it = curList.get(i);
-                if (it != null) entries.add(new QueueEntry(i, it));
+            if (curList != null) {
+                for (int i = 0; i < curList.size(); i++) {
+                    VideoItem it = curList.get(i);
+                    if (it != null) entries.add(new QueueEntry(i, it));
+                }
             }
+            entryCountRef[0] = entries.size();
+            heightLockedRef[0] = false;
         };
         populateEntries.run();
         if (entries.isEmpty()) {

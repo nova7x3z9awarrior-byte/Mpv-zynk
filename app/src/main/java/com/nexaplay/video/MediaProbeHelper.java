@@ -28,7 +28,7 @@ public final class MediaProbeHelper {
             case DECODER_HW_PLUS: return "mediacodec-copy";
             case DECODER_SW: return "no";
             case DECODER_AUTO:
-            default: return "auto-safe";
+            default: return "mediacodec,mediacodec-copy,no";
         }
     }
 

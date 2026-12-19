@@ -246,7 +246,7 @@ class ZynkUpgradeRobolectricTest {
 
     @Test
     fun playerTransformHelper_computesFitSizeAndMpvHwdecMapping() {
-        assertEquals("auto-safe", MediaProbeHelper.mpvHwdecValue(MediaProbeHelper.DECODER_AUTO))
+        assertEquals("mediacodec,mediacodec-copy,no", MediaProbeHelper.mpvHwdecValue(MediaProbeHelper.DECODER_AUTO))
         assertEquals("mediacodec", MediaProbeHelper.mpvHwdecValue(MediaProbeHelper.DECODER_HW))
         assertEquals("mediacodec-copy", MediaProbeHelper.mpvHwdecValue(MediaProbeHelper.DECODER_HW_PLUS))
         assertEquals("no", MediaProbeHelper.mpvHwdecValue(MediaProbeHelper.DECODER_SW))
