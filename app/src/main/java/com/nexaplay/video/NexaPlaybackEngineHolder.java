@@ -225,7 +225,7 @@ public final class NexaPlaybackEngineHolder {
             instance.setOptionString("cache", "yes");
             instance.setOptionString("demuxer-max-bytes", "32MiB");
             instance.setOptionString("demuxer-max-back-bytes", "16MiB");
-            instance.setOptionString("demuxer-readahead-secs", "10");
+            instance.setOptionString("demuxer-readahead-secs", "5");
             instance.setOptionString("demuxer-seekable-cache", "yes");
             instance.setOptionString("cache-pause", "no");
             instance.setOptionString("hr-seek", "no");
@@ -240,7 +240,7 @@ public final class NexaPlaybackEngineHolder {
             instance.setOptionString("ao", mpvAudioOutputValue(prefs.getAudioOutputMode()));
             instance.setOptionString("audio-stream-silence", "no");
             instance.setOptionString("audio-wait-open", "0");
-            instance.setOptionString("audio-buffer", "0.2");
+            instance.setOptionString("audio-buffer", "0.1");
             instance.setOptionString("volume-max", "200");
             instance.setOptionString("audio-pitch-correction", "no");
             if (prefs.isSwAudioDecoder()) {

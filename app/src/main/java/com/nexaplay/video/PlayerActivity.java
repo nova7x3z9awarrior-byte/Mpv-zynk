@@ -157,6 +157,14 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
     private long lastAppliedAudioDelayMs = 0L;
     private long lastAppliedSubDelayMs = 0L;
     private int lastAppliedSubSpeedPercent = 100;
+    @Nullable private String lastAppliedHwdec = null;
+    @Nullable private String lastAppliedVf = null;
+    @Nullable private String lastAppliedAspectOverride = null;
+    @Nullable private Boolean lastAppliedKeepAspect = null;
+    private double lastAppliedPanscan = Double.NaN;
+    private double lastAppliedVideoZoom = Double.NaN;
+    private int lastAppliedVideoRotate = -1;
+    private boolean lastAppliedSubVisibility = false;
     private int activeMpvSubId = -1;
     private String lastMpvSourceType = "file";
     private String currentMpvSubText = "";
@@ -840,7 +848,21 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
     @Nullable
     private MPVLib ensureMpvEngine() {
         NexaPlaybackEngineHolder holder = NexaPlaybackEngineHolder.get();
+        MPVLib prevMpv = mpv;
         mpv = holder.ensureMpv(this, prefs);
+        if (mpv != prevMpv) {
+            lastAppliedHwdec = null;
+            lastAppliedVf = null;
+            lastAppliedAspectOverride = null;
+            lastAppliedKeepAspect = null;
+            lastAppliedPanscan = Double.NaN;
+            lastAppliedVideoZoom = Double.NaN;
+            lastAppliedVideoRotate = -1;
+            lastAppliedSubVisibility = false;
+            lastAppliedAudioDelayMs = 0L;
+            lastAppliedSubDelayMs = 0L;
+            lastAppliedSubSpeedPercent = 100;
+        }
         if (mpv != null && !mpvObserverAttached) {
             try {
                 mpv.addObserver(mpvEventObserver);
@@ -924,7 +946,7 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
         } else if (activeMpvSubId >= 0 && (activeSubIsBitmap || activeSubIsMpvExternal)) {
             try {
                 mpv.setPropertyInt("sid", activeMpvSubId);
-                mpv.setPropertyBoolean("sub-visibility", true);
+                setMpvSubVisibility(true);
                 syncMpvNativeSubtitleStyle();
             } catch (Throwable ignored) {}
         }
@@ -953,7 +975,11 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
             if (btnPlayPause != null) btnPlayPause.setImageResource(R.drawable.ic_play);
             updateMediaSessionState(PlaybackState.STATE_PAUSED);
         } else if (!isPausedByUser) {
-            try { mpv.setPropertyBoolean("pause", false); } catch (Throwable ignored) {}
+            try {
+                if (Boolean.TRUE.equals(mpv.getPropertyBoolean("pause"))) {
+                    mpv.setPropertyBoolean("pause", false);
+                }
+            } catch (Throwable ignored) {}
             triggerStartupAudioRampIfNeeded();
         }
 
@@ -2732,7 +2758,11 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
             }
 
             // Apply decoder, audio, and subtitle options before loadfile
-            instance.setPropertyString("hwdec", MediaProbeHelper.mpvHwdecValue(resolvedDecoder));
+            String wantHwdec = MediaProbeHelper.mpvHwdecValue(resolvedDecoder);
+            if (!wantHwdec.equals(lastAppliedHwdec)) {
+                instance.setPropertyString("hwdec", wantHwdec);
+                lastAppliedHwdec = wantHwdec;
+            }
             int aoMode = prefs.getAudioOutputMode();
             if (aoMode != lastAppliedAoMode) {
                 instance.setPropertyString("ao", NexaPlaybackEngineHolder.mpvAudioOutputValue(aoMode));
@@ -2928,7 +2958,13 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
         } else if (savedAud != null && !savedAud.isEmpty()) {
             int matchId = findMatchingMpvTrackId(audioTracks, savedAud);
             if (matchId >= 0) {
-                try { mpv.setPropertyInt("aid", matchId); } catch (Throwable ignored) {}
+                boolean alreadySelected = false;
+                for (NexaPlaybackEngineHolder.MpvTrack t : audioTracks) {
+                    if (t.id == matchId) { alreadySelected = t.selected; break; }
+                }
+                if (!alreadySelected) {
+                    try { mpv.setPropertyInt("aid", matchId); } catch (Throwable ignored) {}
+                }
             }
         } else {
             String alang = prefs.getPreferredAudioLang().trim().toLowerCase(Locale.US);
@@ -2936,7 +2972,9 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
                 for (NexaPlaybackEngineHolder.MpvTrack t : audioTracks) {
                     if (t.lang.toLowerCase(Locale.US).contains(alang)
                             || t.title.toLowerCase(Locale.US).contains(alang)) {
-                        try { mpv.setPropertyInt("aid", t.id); } catch (Throwable ignored) {}
+                        if (!t.selected) {
+                            try { mpv.setPropertyInt("aid", t.id); } catch (Throwable ignored) {}
+                        }
                         break;
                     }
                 }
@@ -2945,7 +2983,11 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
 
         String savedSub = activeKeyPath != null ? prefs.getSavedSubTrackSpec(activeKeyPath) : null;
         if (usingExternalSubtitle || "DISABLE".equals(savedSub)) {
-            disableEmbeddedSubtitleTrack();
+            boolean anySubSelected = false;
+            for (NexaPlaybackEngineHolder.MpvTrack t : subTracks) {
+                if (t.selected) { anySubSelected = true; break; }
+            }
+            if (anySubSelected) disableEmbeddedSubtitleTrack();
             return;
         }
         int chosenSubId = -1;
@@ -2983,7 +3025,11 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
         if (chosenSubId >= 0 && chosenSubTrack != null) {
             activateMpvEmbeddedSubTrack(chosenSubTrack);
         } else {
-            disableEmbeddedSubtitleTrack();
+            boolean anySubSelected = false;
+            for (NexaPlaybackEngineHolder.MpvTrack t : subTracks) {
+                if (t.selected) { anySubSelected = true; break; }
+            }
+            if (anySubSelected) disableEmbeddedSubtitleTrack();
         }
     }
 
@@ -2994,17 +3040,21 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
         activeSubIsBitmap = track.isBitmapSub();
         usingExternalSubtitle = false;
         try {
-            mpv.setPropertyInt("sid", track.id);
+            if (!track.selected) {
+                mpv.setPropertyInt("sid", track.id);
+            }
             // Text tracks render through SubtitleOverlayView for full customization (font, color, pinch, drag).
             // Bitmap tracks (PGS, VobSub, DVD/DVB) render natively via libmpv.
-            mpv.setPropertyBoolean("sub-visibility", activeSubIsBitmap);
+            setMpvSubVisibility(activeSubIsBitmap);
         } catch (Throwable ignored) {}
         if (activeSubIsBitmap) {
             currentMpvSubText = "";
             if (subtitleOverlay != null) subtitleOverlay.setSubtitleText("");
             syncMpvNativeSubtitleStyle();
         }
-        applyMpvSubDelayAndSpeed();
+        if (subDelayMs != lastAppliedSubDelayMs || subSpeedPercent != lastAppliedSubSpeedPercent) {
+            applyMpvSubDelayAndSpeed();
+        }
     }
 
     private void activateExternalSubtitleInMpv(@NonNull File subFile, @NonNull String displayName) {
@@ -3018,7 +3068,7 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
         if (subtitleOverlay != null) subtitleOverlay.setSubtitleText("");
         try {
             mpv.command(new String[]{"sub-add", subFile.getAbsolutePath(), "select"});
-            mpv.setPropertyBoolean("sub-visibility", true);
+            setMpvSubVisibility(true);
             syncMpvNativeSubtitleStyle();
             applyMpvSubDelayAndSpeed();
         } catch (Throwable ignored) {}
@@ -3649,7 +3699,9 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
         activeEngineSlot = MediaProbeHelper.slotForDecoder(mode);
         if (mpv != null) {
             try {
-                mpv.setPropertyString("hwdec", MediaProbeHelper.mpvHwdecValue(mode));
+                String wantHwdec = MediaProbeHelper.mpvHwdecValue(mode);
+                mpv.setPropertyString("hwdec", wantHwdec);
+                lastAppliedHwdec = wantHwdec;
             } catch (Throwable ignored) {}
             // Re-seek gently so the decoder swap takes effect on the next frame immediately
             long pos = getCurrentPositionMs();
@@ -3774,24 +3826,50 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
                 case 7:
                 default: aspectOverride = "-1"; break;
             }
-            mpv.setPropertyString("video-aspect-override", aspectOverride);
-            mpv.setPropertyBoolean("keepaspect", inPip || ratioMode != 7);
-            mpv.setPropertyDouble("panscan", (!inPip && ratioMode == 6) ? 1.0 : 0.0);
+            if (!aspectOverride.equals(lastAppliedAspectOverride)) {
+                mpv.setPropertyString("video-aspect-override", aspectOverride);
+                lastAppliedAspectOverride = aspectOverride;
+            }
+            boolean keepAspect = inPip || ratioMode != 7;
+            if (lastAppliedKeepAspect == null || lastAppliedKeepAspect != keepAspect) {
+                mpv.setPropertyBoolean("keepaspect", keepAspect);
+                lastAppliedKeepAspect = keepAspect;
+            }
+            double panscan = (!inPip && ratioMode == 6) ? 1.0 : 0.0;
+            if (Double.isNaN(lastAppliedPanscan) || Math.abs(lastAppliedPanscan - panscan) > 0.0001) {
+                mpv.setPropertyDouble("panscan", panscan);
+                lastAppliedPanscan = panscan;
+            }
 
             double effectiveZoom = inPip ? 1.0 : Math.max(0.5, Math.min(4.0, zoomScale));
             double mpvZoom = Math.log(effectiveZoom) / Math.log(2.0);
-            mpv.setPropertyDouble("video-zoom", mpvZoom);
+            if (Double.isNaN(lastAppliedVideoZoom) || Math.abs(lastAppliedVideoZoom - mpvZoom) > 0.0001) {
+                mpv.setPropertyDouble("video-zoom", mpvZoom);
+                lastAppliedVideoZoom = mpvZoom;
+            }
 
             int rot = ((videoRotationDeg % 360) + 360) % 360;
-            mpv.setPropertyInt("video-rotate", rot);
+            if (rot != lastAppliedVideoRotate) {
+                mpv.setPropertyInt("video-rotate", rot);
+                lastAppliedVideoRotate = rot;
+            }
             boolean mirrorActive = !inPip && isMirrored;
+            String wantHwdec = null;
             if (mirrorActive && (activeDecoder == MediaProbeHelper.DECODER_HW || activeDecoder == MediaProbeHelper.DECODER_AUTO)) {
                 // CPU/GPU video filter hflip requires non-zero-copy frames on Android MediaCodec
-                mpv.setPropertyString("hwdec", "mediacodec-copy");
+                wantHwdec = "mediacodec-copy";
             } else if (!mirrorActive) {
-                mpv.setPropertyString("hwdec", MediaProbeHelper.mpvHwdecValue(activeDecoder));
+                wantHwdec = MediaProbeHelper.mpvHwdecValue(activeDecoder);
             }
-            mpv.setPropertyString("vf", mirrorActive ? "hflip" : "");
+            if (wantHwdec != null && !wantHwdec.equals(lastAppliedHwdec)) {
+                mpv.setPropertyString("hwdec", wantHwdec);
+                lastAppliedHwdec = wantHwdec;
+            }
+            String wantVf = mirrorActive ? "hflip" : "";
+            if (!wantVf.equals(lastAppliedVf)) {
+                mpv.setPropertyString("vf", wantVf);
+                lastAppliedVf = wantVf;
+            }
         } catch (Throwable ignored) {}
     }
 
@@ -4260,6 +4338,14 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
         NexaPlaybackEngineHolder.get().closeActiveVaultPfd();
     }
 
+    private void setMpvSubVisibility(boolean visible) {
+        if (mpv == null || lastAppliedSubVisibility == visible) return;
+        try {
+            mpv.setPropertyBoolean("sub-visibility", visible);
+            lastAppliedSubVisibility = visible;
+        } catch (Throwable ignored) {}
+    }
+
     private void disableEmbeddedSubtitleTrack() {
         activeMpvSubId = -1;
         activeSubIsBitmap = false;
@@ -4268,7 +4354,7 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
         if (mpv != null) {
             try {
                 mpv.setPropertyString("sid", "no");
-                mpv.setPropertyBoolean("sub-visibility", false);
+                setMpvSubVisibility(false);
             } catch (Throwable ignored) {}
         }
     }
@@ -4356,7 +4442,7 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
                     } else {
                         try {
                             mpv.setPropertyInt("sid", id);
-                            mpv.setPropertyBoolean("sub-visibility", false);
+                            setMpvSubVisibility(false);
                         } catch (Throwable ignored) {}
                     }
                 }
