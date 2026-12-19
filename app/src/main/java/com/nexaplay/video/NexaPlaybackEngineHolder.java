@@ -158,6 +158,7 @@ public final class NexaPlaybackEngineHolder {
     @Nullable private MPVLib.EventObserver headlessObserver;
 
     public String lastAppliedAf = "";
+    public String lastAppliedVo = "gpu";
 
     public static String mpvAudioOutputValue(int audioOutMode) {
         switch (audioOutMode) {
@@ -207,8 +208,11 @@ public final class NexaPlaybackEngineHolder {
             instance.setOptionString("target-colorspace-hint", "no");
             instance.setOptionString("framedrop", "vo");
             instance.setOptionString("video-sync", "audio");
-            instance.setOptionString("vd-lavc-threads", "0");
+            int swThreads = Math.max(2, Math.min(4, Runtime.getRuntime().availableProcessors() / 2));
+            instance.setOptionString("vd-lavc-threads", String.valueOf(swThreads));
             instance.setOptionString("vd-lavc-fast", "yes");
+            instance.setOptionString("vd-lavc-dr", "yes");
+            instance.setOptionString("sws-fast", "yes");
 
             // Persistent GPU shader cache avoids recompiling GLSL shaders on every start
             try {
@@ -236,11 +240,12 @@ public final class NexaPlaybackEngineHolder {
             instance.setOptionString("hwdec-codecs", "all");
             instance.setOptionString("hwdec-software-fallback", "yes");
 
-            // Audio: instant wakeup without blocking video clock, native boost up to 200%
+            // Audio: stereo output avoids slow Android 5.1->2.0 AudioFlinger mixer stalls on start/resume
             instance.setOptionString("ao", mpvAudioOutputValue(prefs.getAudioOutputMode()));
+            instance.setOptionString("audio-channels", "stereo");
             instance.setOptionString("audio-stream-silence", "no");
             instance.setOptionString("audio-wait-open", "0");
-            instance.setOptionString("audio-buffer", "0.1");
+            instance.setOptionString("audio-buffer", "0.2");
             instance.setOptionString("volume-max", "200");
             instance.setOptionString("audio-pitch-correction", "no");
             if (prefs.isSwAudioDecoder()) {
@@ -271,6 +276,7 @@ public final class NexaPlaybackEngineHolder {
 
             mpv = instance;
             mpvInitialized = true;
+            lastAppliedVo = "gpu";
             return instance;
         } catch (Throwable t) {
             mpv = null;
@@ -817,6 +823,7 @@ public final class NexaPlaybackEngineHolder {
         usingExternalSubtitle = false;
         hwdecCurrent = null;
         lastAppliedAf = "";
+        lastAppliedVo = "gpu";
         lastPosMs = 0L;
         cleanupTempFiles();
     }

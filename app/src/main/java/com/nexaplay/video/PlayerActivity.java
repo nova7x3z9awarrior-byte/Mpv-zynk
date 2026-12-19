@@ -165,6 +165,11 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
     private double lastAppliedVideoZoom = Double.NaN;
     private int lastAppliedVideoRotate = -1;
     private boolean lastAppliedSubVisibility = false;
+    @Nullable private String lastAppliedSubCodepage = null;
+    @Nullable private Boolean lastAppliedPitchCorrection = null;
+    private double lastAppliedSpeed = Double.NaN;
+    private boolean hasAdjustedBrightnessThisSession = false;
+    private float lastGestureBrightness = -1f;
     private int activeMpvSubId = -1;
     private String lastMpvSourceType = "file";
     private String currentMpvSubText = "";
@@ -799,6 +804,7 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
         registerNoisyReceiver();
         registerPipControlReceiver();
         setupGestures();
+        applyRememberedBrightness();
 
         NexaPlaybackEngineHolder.get().attachedCallbacks = holderCallbacks;
 
@@ -859,6 +865,9 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
             lastAppliedVideoZoom = Double.NaN;
             lastAppliedVideoRotate = -1;
             lastAppliedSubVisibility = false;
+            lastAppliedSubCodepage = null;
+            lastAppliedPitchCorrection = null;
+            lastAppliedSpeed = Double.NaN;
             lastAppliedAudioDelayMs = 0L;
             lastAppliedSubDelayMs = 0L;
             lastAppliedSubSpeedPercent = 100;
@@ -895,7 +904,18 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
             if (width > 0 && height > 0) {
                 mpv.setPropertyString("android-surface-size", width + "x" + height);
             }
-            mpv.setPropertyString("vo", videoDisplayEnabled ? "gpu" : "null");
+            setMpvVo(videoDisplayEnabled);
+        } catch (Throwable ignored) {}
+    }
+
+    private void setMpvVo(boolean enabled) {
+        if (mpv == null) return;
+        NexaPlaybackEngineHolder holder = NexaPlaybackEngineHolder.get();
+        String wantVo = enabled ? "gpu" : "null";
+        if (wantVo.equals(holder.lastAppliedVo)) return;
+        try {
+            mpv.setPropertyString("vo", wantVo);
+            holder.lastAppliedVo = wantVo;
         } catch (Throwable ignored) {}
     }
 
@@ -2380,26 +2400,38 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
                 updateMediaSessionMetadata(item);
                 applyResolvedOrientation(item);
                 loadMediaInMpv(item.path, item.path, item, null, seq, null, null);
-                playerBgExec.execute(() -> {
-                    MediaProbeHelper.ProbeInfo probe = MediaProbeHelper.probeMedia(this, item.path);
-                    applyProbeToItem(item, probe);
-                    PreloadedSubtitles preSubs = preloadSubtitlesForPath(item.path);
-                    runOnUiThread(() -> {
-                        if (isFinishing() || isDestroyed() || seq != playbackSeq) return;
-                        currentProbe = probe;
-                        lastPreloadedSubs = preSubs;
-                        if (item.duration > 0L && item.duration != totalLen) {
-                            totalLen = item.duration;
-                            seekBar.setMax((int) Math.max(1000L, item.duration));
-                            tvRemainingTime.setText(formatEndTime(getCurrentPositionMs(), totalLen));
-                        }
-                        updateMediaSessionMetadata(item);
-                        if (videoWidth <= 0 || videoHeight <= 0) {
-                            applyResolvedOrientation(item);
-                        }
-                        applyPreloadedSubtitlesIfNeeded(item.path, preSubs, seq);
+                // Defer subtitle scan slightly and heavy MediaExtractor probing so libmpv gets exclusive disk I/O at start
+                handler.postDelayed(() -> {
+                    if (isFinishing() || isDestroyed() || seq != playbackSeq) return;
+                    playerBgExec.execute(() -> {
+                        PreloadedSubtitles preSubs = preloadSubtitlesForPath(item.path);
+                        runOnUiThread(() -> {
+                            if (isFinishing() || isDestroyed() || seq != playbackSeq) return;
+                            lastPreloadedSubs = preSubs;
+                            applyPreloadedSubtitlesIfNeeded(item.path, preSubs, seq);
+                        });
                     });
-                });
+                }, 150L);
+                handler.postDelayed(() -> {
+                    if (isFinishing() || isDestroyed() || seq != playbackSeq) return;
+                    playerBgExec.execute(() -> {
+                        MediaProbeHelper.ProbeInfo probe = MediaProbeHelper.probeMedia(this, item.path);
+                        applyProbeToItem(item, probe);
+                        runOnUiThread(() -> {
+                            if (isFinishing() || isDestroyed() || seq != playbackSeq) return;
+                            currentProbe = probe;
+                            if (item.duration > 0L && item.duration != totalLen) {
+                                totalLen = item.duration;
+                                seekBar.setMax((int) Math.max(1000L, item.duration));
+                                tvRemainingTime.setText(formatEndTime(getCurrentPositionMs(), totalLen));
+                            }
+                            updateMediaSessionMetadata(item);
+                            if (videoWidth <= 0 || videoHeight <= 0) {
+                                applyResolvedOrientation(item);
+                            }
+                        });
+                    });
+                }, 750L);
             } else {
                 playerBgExec.execute(() -> {
                     MediaProbeHelper.ProbeInfo probe = MediaProbeHelper.probeMedia(this, item.path);
@@ -2768,11 +2800,21 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
                 instance.setPropertyString("ao", NexaPlaybackEngineHolder.mpvAudioOutputValue(aoMode));
                 lastAppliedAoMode = aoMode;
             }
-            instance.setPropertyString("sub-codepage", prefs.getSubEncoding());
+            String wantCodepage = prefs.getSubEncoding();
+            if (!wantCodepage.equals(lastAppliedSubCodepage)) {
+                instance.setPropertyString("sub-codepage", wantCodepage);
+                lastAppliedSubCodepage = wantCodepage;
+            }
             boolean pitchNeeded = Math.abs(currentSpeed - 1.0f) > 0.02f && prefs.isPitchPreserveSpeed();
-            instance.setPropertyBoolean("audio-pitch-correction", pitchNeeded);
-            instance.setPropertyDouble("speed", currentSpeed);
-            instance.setPropertyString("vo", videoDisplayEnabled ? "gpu" : "null");
+            if (lastAppliedPitchCorrection == null || lastAppliedPitchCorrection != pitchNeeded) {
+                instance.setPropertyBoolean("audio-pitch-correction", pitchNeeded);
+                lastAppliedPitchCorrection = pitchNeeded;
+            }
+            if (Double.isNaN(lastAppliedSpeed) || Math.abs(lastAppliedSpeed - currentSpeed) > 0.001) {
+                instance.setPropertyDouble("speed", currentSpeed);
+                lastAppliedSpeed = currentSpeed;
+            }
+            setMpvVo(videoDisplayEnabled);
             applySwPerformanceTuning(resolvedDecoder == MediaProbeHelper.DECODER_SW);
             applyMpvVideoFilters();
             applyMpvRatioAndTransform();
@@ -3727,8 +3769,14 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
         if (mpv != null) {
             try {
                 boolean pitchNeeded = Math.abs(speed - 1.0f) > 0.02f && (prefs == null || prefs.isPitchPreserveSpeed());
-                mpv.setPropertyBoolean("audio-pitch-correction", pitchNeeded);
-                mpv.setPropertyDouble("speed", speed);
+                if (lastAppliedPitchCorrection == null || lastAppliedPitchCorrection != pitchNeeded) {
+                    mpv.setPropertyBoolean("audio-pitch-correction", pitchNeeded);
+                    lastAppliedPitchCorrection = pitchNeeded;
+                }
+                if (Double.isNaN(lastAppliedSpeed) || Math.abs(lastAppliedSpeed - speed) > 0.001) {
+                    mpv.setPropertyDouble("speed", speed);
+                    lastAppliedSpeed = speed;
+                }
             } catch (Throwable ignored) {}
         }
     }
@@ -4102,6 +4150,8 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
                         WindowManager.LayoutParams lp = getWindow().getAttributes();
                         lp.screenBrightness = nb;
                         getWindow().setAttributes(lp);
+                        hasAdjustedBrightnessThisSession = true;
+                        lastGestureBrightness = nb;
                         showTopHud(false, Math.round(nb * 100));
                     } else if (mode == 2 && am != null) {
                         if (isMuted) {
@@ -4139,6 +4189,9 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
                         }
                     }
                 } else if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+                    if (mode == 1 && lastGestureBrightness >= 0.01f && prefs != null && prefs.isRememberBrightness()) {
+                        prefs.setSavedBrightness(lastGestureBrightness);
+                    }
                     if (mode == 3) {
                         isSwipeSeeking = false;
                         requestSeek(lastSwipeTarget, true, true, true);
@@ -4769,9 +4822,7 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
     @Override public boolean isVideoDisplayEnabled() { return videoDisplayEnabled; }
     @Override public void setVideoDisplayEnabled(boolean enabled) {
         videoDisplayEnabled = enabled;
-        if (mpv != null) {
-            try { mpv.setPropertyString("vo", enabled ? "gpu" : "null"); } catch (Throwable ignored) {}
-        }
+        setMpvVo(enabled);
         showHud(enabled ? "Video Display: ON" : "Video Display: OFF (Audio Only)");
     }
     @Override public boolean areShortcutsEnabled() { return shortcutsEnabled; }
@@ -4922,6 +4973,7 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
         pendingPipExitCheck = false;
         pipSessionActive = false;
         leftToBackground = false;
+        applyRememberedBrightness();
         applyPlayerThemeColors();
         applyControlCustomizations();
         if (subtitleOverlay != null) {
@@ -4944,10 +4996,31 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
         }
     }
 
+    private void applyRememberedBrightness() {
+        if (prefs == null) return;
+        WindowManager.LayoutParams lp = getWindow().getAttributes();
+        if (prefs.isRememberBrightness()) {
+            float saved = prefs.getSavedBrightness();
+            if (saved >= 0.01f && saved <= 1.0f) {
+                if (Math.abs(lp.screenBrightness - saved) > 0.001f) {
+                    lp.screenBrightness = saved;
+                    getWindow().setAttributes(lp);
+                }
+            }
+        } else if (!hasAdjustedBrightnessThisSession && lp.screenBrightness >= 0f) {
+            lp.screenBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE;
+            getWindow().setAttributes(lp);
+        }
+    }
+
     @Override
     protected void onPause() {
         super.onPause();
         pendingPausedFrameRefresh = false;
+        if (hasAdjustedBrightnessThisSession && lastGestureBrightness >= 0.01f
+                && prefs != null && prefs.isRememberBrightness()) {
+            prefs.setSavedBrightness(lastGestureBrightness);
+        }
         saveCurrentPos();
         boolean pip = Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && isInPictureInPictureMode();
         if (!isBgPlay && !pip && !pipSessionActive && !isChangingConfigurations()) {

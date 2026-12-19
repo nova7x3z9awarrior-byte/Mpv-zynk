@@ -334,6 +334,7 @@ public class SettingsActivity extends AppCompatActivity {
         addS(R.drawable.ic_touch_outline, "Double-tap seek/play", "Left/Center/Right actions", prefs.isGestureDblTap(), v -> prefs.raw().edit().putBoolean("g_dbl", v).apply());
         addS(R.drawable.ic_touch_outline, "Horizontal swipe seek", "Drag left/right to seek", prefs.isGestureSwipeSeek(), v -> prefs.raw().edit().putBoolean("g_seek", v).apply());
         addS(R.drawable.ic_brightness, "Brightness & volume gestures", "Swipe vertically on left/right side of player", prefs.isGestureBright() || prefs.isGestureVol(), v -> prefs.raw().edit().putBoolean("g_bright", v).putBoolean("g_vol", v).apply());
+        addS(R.drawable.ic_brightness, "Remember brightness", "Apply last used player brightness to all videos", prefs.isRememberBrightness(), v -> prefs.setRememberBrightness(v));
         addS(R.drawable.ic_touch_outline, "Pinch to zoom", "Scale video size", prefs.isGesturePinch(), v -> prefs.raw().edit().putBoolean("g_pinch", v).apply());
         addS(R.drawable.ic_speed, "Long-press fast speed enabled", "Hold video to speed up temporarily", prefs.isGestureLongPress(), v -> prefs.raw().edit().putBoolean("g_long", v).apply());
         addS(R.drawable.ic_vault, "Start player with Kid Lock", "Lock controls automatically on playback start", prefs.isKidLockDefault(), v -> prefs.raw().edit().putBoolean("kid_lock_def", v).apply());

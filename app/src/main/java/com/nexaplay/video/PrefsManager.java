@@ -362,6 +362,17 @@ public class PrefsManager {
                 .putFloat("vf_gamma", gamma)
                 .putInt("vf_deinterlace", deint).apply();
     }
+    public boolean isRememberBrightness() { return p.getBoolean("remember_brightness", true); }
+    public void setRememberBrightness(boolean v) { p.edit().putBoolean("remember_brightness", v).apply(); }
+    public float getSavedBrightness() { return p.getFloat("saved_player_brightness", -1f); }
+    public void setSavedBrightness(float brightness) {
+        if (brightness < 0f) {
+            p.edit().remove("saved_player_brightness").apply();
+        } else {
+            float clamped = Math.max(0.01f, Math.min(1.0f, brightness));
+            p.edit().putFloat("saved_player_brightness", clamped).apply();
+        }
+    }
     public boolean hasActiveVideoFilters() {
         return Math.abs(getVideoBrightness() - 1.0f) > 0.02f
                 || Math.abs(getVideoContrast() - 1.0f) > 0.02f
