@@ -94,9 +94,9 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
     private static final int REQ_WRITE_SCREENSHOT = 502;
     private static final long DRAG_SEEK_THROTTLE_MS = 160L;
     private static final long HW_FALLBACK_WATCHDOG_MS = 5500L;
-    private static final long DEFAULT_ANTI_POP_RAMP_MS = 100L;
+    private static final long DEFAULT_ANTI_POP_RAMP_MS = 40L;
     private static final long PAUSE_FADE_OUT_MS = 35L;
-    private static final long SEEK_RESUME_FADE_MS = 60L;
+    private static final long SEEK_RESUME_FADE_MS = 40L;
 
     // Single libmpv engine
     @Nullable private MPVLib mpv;
@@ -151,8 +151,12 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
     private boolean activeSubIsMpvExternal = false;
     private boolean audioMutedForStartupRamp = false;
     private boolean startupRampTriggered = false;
+    private boolean startArgPassedInLoadfile = false;
     private boolean mpvMediaEndedSent = false;
     private boolean triedMediaStoreUriFallback = false;
+    private long lastAppliedAudioDelayMs = 0L;
+    private long lastAppliedSubDelayMs = 0L;
+    private int lastAppliedSubSpeedPercent = 100;
     private int activeMpvSubId = -1;
     private String lastMpvSourceType = "file";
     private String currentMpvSubText = "";
@@ -896,10 +900,11 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
 
         applyMpvVideoFilters();
         applyMpvRatioAndTransform();
-        syncMpvNativeSubtitleStyle();
-        applySpeedToActiveEngine();
-        applyMpvAudioDelay();
-        applyMpvSubDelayAndSpeed();
+        updateSpeedBadgeUi();
+        if (audioDelayMs != lastAppliedAudioDelayMs) applyMpvAudioDelay();
+        if (subDelayMs != lastAppliedSubDelayMs || subSpeedPercent != lastAppliedSubSpeedPercent) {
+            applyMpvSubDelayAndSpeed();
+        }
         NexaPlaybackEngineHolder.get().applyAudioFilter(prefs);
 
         loadingMediaInFlight = false;
@@ -929,9 +934,12 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
         if (!pendingResumeApplied && pendingResumeMs > 0L && (totalLen <= 0L || pendingResumeMs < totalLen - 1000L)) {
             pendingResumeApplied = true;
             resumeSeekPending = false;
-            long cur = queryMpvPositionMs();
-            if (Math.abs(cur - pendingResumeMs) > 2000L) {
-                dispatchMpvSeek(pendingResumeMs, true);
+            // Trust loadfile start= when already passed to avoid a double-seek that freezes video + audio
+            if (!startArgPassedInLoadfile && pendingResumeMs >= 2000L) {
+                long cur = queryMpvPositionMs();
+                if (Math.abs(cur - pendingResumeMs) > 2000L) {
+                    dispatchMpvSeek(pendingResumeMs, false);
+                }
             }
         } else {
             pendingResumeApplied = true;
@@ -1530,6 +1538,7 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
             abandonManualAudioFocus();
             return;
         }
+        if (hasAudioFocus) return;
         AudioManager am = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
         if (am == null) return;
         ensureAudioFocusListener();
@@ -1631,7 +1640,7 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
                 } else {
                     applyVolumeImmediate(0.0);
                     try { mpv.setPropertyBoolean("pause", false); } catch (Throwable ignored) {}
-                    rampVolumeTo(0f, volumeBoost, resolveAntiPopRampMs(DEFAULT_ANTI_POP_RAMP_MS));
+                    rampVolumeTo(0f, volumeBoost, Math.min(resolveAntiPopRampMs(DEFAULT_ANTI_POP_RAMP_MS), DEFAULT_ANTI_POP_RAMP_MS));
                 }
                 if (btnPlayPause != null) btnPlayPause.setImageResource(R.drawable.ic_pause);
                 updateMediaSessionState(PlaybackState.STATE_PLAYING);
@@ -1658,7 +1667,7 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
             } else {
                 applyVolumeImmediate(0.0);
                 try { mpv.setPropertyBoolean("pause", false); } catch (Throwable ignored) {}
-                rampVolumeTo(0f, volumeBoost, resolveAntiPopRampMs(DEFAULT_ANTI_POP_RAMP_MS));
+                rampVolumeTo(0f, volumeBoost, Math.min(resolveAntiPopRampMs(DEFAULT_ANTI_POP_RAMP_MS), DEFAULT_ANTI_POP_RAMP_MS));
             }
         }
         if (btnPlayPause != null) btnPlayPause.setImageResource(R.drawable.ic_pause);
@@ -2581,6 +2590,7 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
         leftToBackground = false;
         resumeAfterBackground = false;
         resumeSeekPending = false;
+        startArgPassedInLoadfile = false;
         voutReceived = false;
         autoLangApplied = false;
         loadingMediaInFlight = true;
@@ -2757,6 +2767,7 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
                     syncAudioFocusPolicy(true);
                 }
                 try {
+                    startArgPassedInLoadfile = (startMs > 0L);
                     if (startMs > 0L) {
                         mpv.command(new String[]{
                                 "loadfile", finalTarget, "replace", "-1",
@@ -2767,6 +2778,7 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
                     }
                     mpv.setPropertyBoolean("pause", isPausedByUser && !pendingPausedFrameRefresh);
                 } catch (Throwable t) {
+                    startArgPassedInLoadfile = false;
                     loadingMediaInFlight = false;
                     recordMpvDiagnostic("mpv_loadfile_error", lastMpvSourceType, 0, t.getMessage());
                 } finally {
@@ -3034,6 +3046,7 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
         if (mpv == null) return;
         try {
             mpv.setPropertyDouble("audio-delay", audioDelayMs / 1000.0);
+            lastAppliedAudioDelayMs = audioDelayMs;
         } catch (Throwable ignored) {}
     }
 
@@ -3042,6 +3055,8 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
         try {
             mpv.setPropertyDouble("sub-delay", subDelayMs / 1000.0);
             mpv.setPropertyDouble("sub-speed", Math.max(0.5, Math.min(2.0, subSpeedPercent / 100.0)));
+            lastAppliedSubDelayMs = subDelayMs;
+            lastAppliedSubSpeedPercent = subSpeedPercent;
         } catch (Throwable ignored) {}
     }
 

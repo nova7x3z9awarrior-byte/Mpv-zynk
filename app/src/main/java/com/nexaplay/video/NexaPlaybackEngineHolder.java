@@ -164,7 +164,7 @@ public final class NexaPlaybackEngineHolder {
             case 1: return "opensles,audiotrack";
             case 2: return "audiotrack";
             case 0:
-            default: return "aaudio,audiotrack,opensles";
+            default: return "audiotrack,aaudio,opensles";
         }
     }
 
@@ -210,14 +210,24 @@ public final class NexaPlaybackEngineHolder {
             instance.setOptionString("vd-lavc-threads", "0");
             instance.setOptionString("vd-lavc-fast", "yes");
 
-            // Fast, smooth seeking with balanced cache for 10-bit / high-bitrate files
+            // Persistent GPU shader cache avoids recompiling GLSL shaders on every start
+            try {
+                File shaderCacheDir = new File(appContext.getCacheDir(), "mpv-shaders");
+                if (!shaderCacheDir.exists()) shaderCacheDir.mkdirs();
+                if (shaderCacheDir.isDirectory()) {
+                    instance.setOptionString("gpu-shader-cache-dir", shaderCacheDir.getAbsolutePath());
+                }
+            } catch (Throwable ignored) {}
+
+            // Fast startup probing and smooth seeking without stalling local playback
+            instance.setOptionString("demuxer-lavf-probesize", "1048576");
+            instance.setOptionString("demuxer-lavf-analyzeduration", "0.5");
             instance.setOptionString("cache", "yes");
             instance.setOptionString("demuxer-max-bytes", "32MiB");
             instance.setOptionString("demuxer-max-back-bytes", "16MiB");
             instance.setOptionString("demuxer-readahead-secs", "10");
             instance.setOptionString("demuxer-seekable-cache", "yes");
-            instance.setOptionString("cache-pause", "yes");
-            instance.setOptionString("cache-pause-wait", "1");
+            instance.setOptionString("cache-pause", "no");
             instance.setOptionString("hr-seek", "no");
             instance.setOptionString("hr-seek-framedrop", "yes");
 
@@ -226,10 +236,11 @@ public final class NexaPlaybackEngineHolder {
             instance.setOptionString("hwdec-codecs", "all");
             instance.setOptionString("hwdec-software-fallback", "yes");
 
-            // Audio: zero click/pop startup & resume, native boost up to 200%
+            // Audio: instant wakeup without blocking video clock, native boost up to 200%
             instance.setOptionString("ao", mpvAudioOutputValue(prefs.getAudioOutputMode()));
             instance.setOptionString("audio-stream-silence", "no");
-            instance.setOptionString("audio-wait-open", "0.15");
+            instance.setOptionString("audio-wait-open", "0");
+            instance.setOptionString("audio-buffer", "0.2");
             instance.setOptionString("volume-max", "200");
             instance.setOptionString("audio-pitch-correction", "no");
             if (prefs.isSwAudioDecoder()) {

@@ -715,7 +715,7 @@ final class PlayerOverlayHelper {
 
         root.addView(rv, new LinearLayout.LayoutParams(-1, -2));
         bs.setContentView(root);
-        UiHelper.setupCompactPlayerSheet(bs);
+        UiHelper.setupNonDraggableSheet(bs, true, true);
         bs.show();
         rv.post(scrollToActive);
     }
