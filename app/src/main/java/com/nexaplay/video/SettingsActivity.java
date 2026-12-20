@@ -40,6 +40,7 @@ import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowCompat;
 import androidx.core.view.WindowInsetsCompat;
 import java.util.ArrayList;
+import java.util.Locale;
 
 public class SettingsActivity extends AppCompatActivity {
     private PrefsManager prefs;
@@ -186,15 +187,15 @@ public class SettingsActivity extends AppCompatActivity {
     }
 
     private void filterSettings(String rawQuery) {
-        String q = rawQuery == null ? "" : rawQuery.toLowerCase().trim();
+        String q = rawQuery == null ? "" : rawQuery.toLowerCase(Locale.ROOT).trim();
         int visibleCount = 0;
         for (SectionHolder sec : sections) {
             int secMatches = 0;
-            String secTitle = sec.header.getText() != null ? sec.header.getText().toString().toLowerCase() : "";
+            String secTitle = sec.header.getText() != null ? sec.header.getText().toString().toLowerCase(Locale.ROOT) : "";
             boolean secMatchesQuery = !q.isEmpty() && secTitle.contains(q);
             for (View child : sec.items) {
                 Object tagObj = child.getTag();
-                String tag = tagObj != null ? tagObj.toString().toLowerCase() : "";
+                String tag = tagObj != null ? tagObj.toString().toLowerCase(Locale.ROOT) : "";
                 boolean match = q.isEmpty() || secMatchesQuery || tag.contains(q);
                 child.setVisibility(match ? View.VISIBLE : View.GONE);
                 if (match) {

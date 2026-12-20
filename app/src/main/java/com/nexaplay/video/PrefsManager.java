@@ -995,7 +995,7 @@ public class PrefsManager {
                 "sw_audio_decoder", "quick_tools_cfg_v3", "player_ui_scale_v1",
                 "vf_bright", "vf_contrast", "vf_sat", "vf_hue", "vf_gamma", "vf_deinterlace",
                 "eq_preset_idx", "eq_preamp", "eq_custom_bands", "eq_saved_presets",
-                "grid_view", "grid_cols"
+                "grid_view", "grid_cols", "remember_brightness", "saved_player_brightness"
         };
         for (String key : settingsKeys) {
             ed.remove(key);

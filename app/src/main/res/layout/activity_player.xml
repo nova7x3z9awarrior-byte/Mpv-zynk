@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <RelativeLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="#000000"
@@ -180,7 +181,7 @@
             android:contentDescription="@string/cd_unlock_screen"
             android:padding="12dp"
             android:src="@drawable/ic_unlock"
-            android:tint="#FFFFFF"
+            app:tint="#FFFFFF"
             android:visibility="gone" />
     </RelativeLayout>
 
@@ -285,7 +286,7 @@
                         android:focusable="true"
                         android:padding="8dp"
                         android:src="@drawable/ic_back"
-                        android:tint="#F8F8F8" />
+                        app:tint="#F8F8F8" />
 
                     <ImageView
                         android:id="@+id/btnPlayerQueue"
@@ -298,7 +299,7 @@
                         android:focusable="true"
                         android:padding="8dp"
                         android:src="@drawable/ic_queue_play"
-                        android:tint="#F8F8F8" />
+                        app:tint="#F8F8F8" />
                 </LinearLayout>
 
                 <LinearLayout
@@ -320,7 +321,7 @@
                         android:padding="7dp"
                         android:scaleType="fitCenter"
                         android:src="@drawable/ic_camera_outline"
-                        android:tint="#F8F8F8" />
+                        app:tint="#F8F8F8" />
 
                     <ImageView
                         android:id="@+id/btnPlayerMute"
@@ -334,7 +335,7 @@
                         android:padding="7dp"
                         android:scaleType="fitCenter"
                         android:src="@drawable/ic_volume"
-                        android:tint="#F8F8F8" />
+                        app:tint="#F8F8F8" />
 
                     <ImageView
                         android:id="@+id/btnPlayerRotate"
@@ -348,7 +349,7 @@
                         android:padding="7dp"
                         android:scaleType="fitCenter"
                         android:src="@drawable/ic_rotate_tilt"
-                        android:tint="#F8F8F8" />
+                        app:tint="#F8F8F8" />
                 </LinearLayout>
             </RelativeLayout>
         </LinearLayout>
@@ -387,7 +388,7 @@
                     android:focusable="true"
                     android:padding="7dp"
                     android:src="@drawable/ic_music_note_outline"
-                    android:tint="#E6F8F8F8" />
+                    app:tint="#E6F8F8F8" />
 
                 <ImageView
                     android:id="@+id/btnFloatSub"
@@ -400,7 +401,7 @@
                     android:focusable="true"
                     android:padding="7dp"
                     android:src="@drawable/ic_cc_box"
-                    android:tint="#E6F8F8F8" />
+                    app:tint="#E6F8F8F8" />
 
                 <ImageView
                     android:id="@+id/btnFloatBgPlay"
@@ -413,7 +414,7 @@
                     android:focusable="true"
                     android:padding="7dp"
                     android:src="@drawable/ic_headphone"
-                    android:tint="#E6F8F8F8" />
+                    app:tint="#E6F8F8F8" />
 
                 <ImageView
                     android:id="@+id/btnFloatPip"
@@ -426,7 +427,7 @@
                     android:focusable="true"
                     android:padding="7dp"
                     android:src="@drawable/ic_pip_box"
-                    android:tint="#E6F8F8F8" />
+                    app:tint="#E6F8F8F8" />
 
                 <LinearLayout
                     android:id="@+id/btnFloatSpeed"
@@ -448,7 +449,7 @@
                         android:contentDescription="@null"
                         android:scaleType="fitCenter"
                         android:src="@drawable/ic_speed_gauge"
-                        android:tint="#E6F8F8F8" />
+                        app:tint="#E6F8F8F8" />
 
                     <TextView
                         android:id="@+id/tvSpeedLabel"
@@ -473,7 +474,7 @@
                     android:focusable="true"
                     android:padding="7dp"
                     android:src="@drawable/ic_tools_play_gear"
-                    android:tint="#E6F8F8F8" />
+                    app:tint="#E6F8F8F8" />
             </LinearLayout>
 
             <!-- Scrubber Bar -->
@@ -571,7 +572,7 @@
                     android:focusable="true"
                     android:padding="9dp"
                     android:src="@drawable/ic_lock_padlock"
-                    android:tint="#F8F8F8" />
+                    app:tint="#F8F8F8" />
 
                 <LinearLayout
                     android:id="@+id/centerTransportGroup"
@@ -591,7 +592,7 @@
                         android:focusable="true"
                         android:padding="8dp"
                         android:src="@drawable/ic_prev"
-                        android:tint="#F8F8F8" />
+                        app:tint="#F8F8F8" />
 
                     <ImageView
                         android:id="@+id/btnPlayPause"
@@ -604,7 +605,7 @@
                         android:focusable="true"
                         android:padding="12dp"
                         android:src="@drawable/ic_pause"
-                        android:tint="#FFFFFF" />
+                        app:tint="#FFFFFF" />
 
                     <ImageView
                         android:id="@+id/btnNextVideo"
@@ -616,7 +617,7 @@
                         android:focusable="true"
                         android:padding="8dp"
                         android:src="@drawable/ic_next"
-                        android:tint="#F8F8F8" />
+                        app:tint="#F8F8F8" />
                 </LinearLayout>
 
                 <ImageView
@@ -631,7 +632,7 @@
                     android:focusable="true"
                     android:padding="9dp"
                     android:src="@drawable/ic_aspect_fill_html"
-                    android:tint="#F8F8F8" />
+                    app:tint="#F8F8F8" />
             </RelativeLayout>
         </LinearLayout>
     </RelativeLayout>
@@ -702,7 +703,7 @@
                 android:layout_height="14dp"
                 android:contentDescription="@null"
                 android:src="@drawable/ic_refresh"
-                android:tint="#FF4D1A" />
+                app:tint="#FF4D1A" />
 
             <TextView
                 android:layout_width="wrap_content"
@@ -741,7 +742,7 @@
             android:paddingHorizontal="9dp"
             android:paddingVertical="10dp"
             android:src="@drawable/ic_sliders"
-            android:tint="#F8F8F8" />
+            app:tint="#F8F8F8" />
 
         <View
             android:layout_width="1dp"
@@ -759,6 +760,6 @@
             android:paddingHorizontal="10dp"
             android:paddingVertical="11dp"
             android:src="@drawable/ic_close_x"
-            android:tint="#9E9EA4" />
+            app:tint="#9E9EA4" />
     </LinearLayout>
 </RelativeLayout>

@@ -1425,6 +1425,69 @@ class ZynkUpgradeRobolectricTest {
         assertFalse(proguardTxt.contains("-keep class com.nexaplay.video.** { *; }"))
     }
 
+    @Test
+    fun neoXMpvIntegration_prefsDefaultsEngineHolderAndPlayerContracts_verified() {
+        val ctx = ApplicationProvider.getApplicationContext<Context>()
+        val prefs = PrefsManager(ctx)
+        prefs.resetAll()
+
+        // Default preferences preserve Neo-X expectations: HW-first Auto decoder, audiotrack+opensles, pitch correction on, fuzzy sub-auto
+        assertEquals(MediaProbeHelper.DECODER_AUTO, prefs.decoderMode)
+        assertEquals(0, prefs.audioOutputMode)
+        assertTrue(prefs.isPitchPreserveSpeed)
+        assertTrue(prefs.isSubAutoLoad)
+        assertEquals(2, prefs.subOutlineThickness)
+        assertTrue(prefs.isSubShadowEnabled)
+
+        assertEquals("audiotrack,opensles", NexaPlaybackEngineHolder.mpvAudioOutputValue(prefs.audioOutputMode))
+        assertNull(NexaPlaybackEngineHolder.get().refreshHwdecCurrent())
+
+        val opts = MpvPlaybackConfig.buildOptions(ctx, prefs)
+        assertEquals("gpu", opts["vo"])
+        assertEquals("android", opts["gpu-context"])
+        assertEquals("yes", opts["opengl-es"])
+        assertEquals("yes", opts["gpu-dumb-mode"])
+        assertEquals("no", opts["interpolation"])
+        assertEquals("bilinear", opts["scale"])
+        assertEquals("bilinear", opts["cscale"])
+        assertEquals("bilinear", opts["dscale"])
+        assertEquals("vo", opts["framedrop"])
+        assertEquals("audio", opts["video-sync"])
+        assertEquals("30", opts["autosync"])
+        assertEquals("yes", opts["correct-pts"])
+        assertEquals("mediacodec,mediacodec-copy,no", opts["hwdec"])
+        assertEquals("all", opts["hwdec-codecs"])
+        assertEquals("yes", opts["hwdec-software-fallback"])
+        assertEquals("0", opts["vd-lavc-threads"])
+        assertEquals("yes", opts["vd-lavc-fast"])
+        assertEquals("nonref", opts["vd-lavc-framedrop"])
+        assertEquals("nonref", opts["vd-lavc-skiploopfilter"])
+        assertEquals("no", opts["hr-seek"])
+        assertEquals("yes", opts["hr-seek-framedrop"])
+        assertEquals("fast", opts["profile"])
+        assertEquals("audiotrack,opensles", opts["ao"])
+        assertEquals("0.15", opts["audio-buffer"])
+        assertEquals("yes", opts["audio-pitch-correction"])
+        assertEquals("200", opts["volume-max"])
+        assertEquals("yes", opts["cache"])
+        assertEquals("yes", opts["demuxer-seekable-cache"])
+        assertEquals("yes", opts["keep-open"])
+        assertEquals("no", opts["save-position-on-quit"])
+        assertEquals("fuzzy", opts["sub-auto"])
+        assertEquals("no", opts["blend-subtitles"])
+        assertEquals("3", opts["sub-outline-size"])
+        assertEquals("1", opts["sub-shadow-offset"])
+
+        val playerSrc = listOf(
+            File("src/main/java/com/nexaplay/video/PlayerActivity.java"),
+            File("app/src/main/java/com/nexaplay/video/PlayerActivity.java")
+        ).first { it.exists() }.readText()
+        assertTrue(playerSrc.contains("syncActiveDecoderFromMpv()"))
+        assertTrue(playerSrc.contains("sub-outline-size"))
+        assertFalse(playerSrc.contains("sub-border-size"))
+        assertFalse(playerSrc.contains("enabled ? \"0\" : \"0\""))
+    }
+
     private fun collectTexts(root: android.view.View?): List<String> {
         val out = mutableListOf<String>()
         if (root == null) return out

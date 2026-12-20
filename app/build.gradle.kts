@@ -82,7 +82,7 @@ dependencies {
   implementation("androidx.recyclerview:recyclerview:1.3.2")
   implementation("androidx.biometric:biometric:1.1.0")
   implementation("androidx.core:core:1.18.0")
-  implementation("dev.jdtech.mpv:libmpv:1.1.0")
+  implementation("io.github.abdallahmehiz:mpv-android-lib:0.2.2")
   implementation(libs.androidx.room.runtime)
   implementation(libs.androidx.room.ktx)
   ksp(libs.androidx.room.compiler)

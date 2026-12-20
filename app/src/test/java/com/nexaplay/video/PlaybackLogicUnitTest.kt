@@ -1,5 +1,6 @@
 package com.nexaplay.video
 
+import `is`.xyz.mpv.MPVNode
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -836,4 +837,172 @@ class PlaybackLogicUnitTest {
         assertTrue(vaultJava.contains("1 file will be permanently deleted from Private Vault."))
         assertTrue(vaultJava.contains("files will be permanently deleted from Private Vault."))
     }
+
+    @Test
+    fun mpvPlaybackConfig_matchesNeoXOptionsOnStandardDevices() {
+        val standardCache = MpvPlaybackConfig.resolveCacheProfile(false, 6L * 1024 * 1024 * 1024, 512)
+        assertEquals("standard", standardCache.tierLabel)
+        assertEquals(41943040L, standardCache.demuxerMaxBytes)
+        assertEquals(25165824L, standardCache.demuxerMaxBackBytes)
+        assertEquals(25, standardCache.demuxerReadaheadSecs)
+
+        val opts = MpvPlaybackConfig.buildOptions(
+            MediaProbeHelper.DECODER_HW,
+            0,
+            true,
+            false,
+            true,
+            "UTF-8",
+            standardCache,
+            "/tmp/mpv-shaders"
+        )
+
+        // Video & lightweight OpenGL ES rendering
+        assertEquals("gpu", opts["vo"])
+        assertEquals("android", opts["gpu-context"])
+        assertEquals("yes", opts["opengl-es"])
+        assertEquals("yes", opts["gpu-dumb-mode"])
+        assertEquals("no", opts["interpolation"])
+        assertEquals("bilinear", opts["scale"])
+        assertEquals("bilinear", opts["cscale"])
+        assertEquals("bilinear", opts["dscale"])
+        assertEquals("vo", opts["framedrop"])
+        assertEquals("audio", opts["video-sync"])
+        assertEquals("30", opts["autosync"])
+        assertEquals("yes", opts["correct-pts"])
+        assertEquals("fast", opts["profile"])
+
+        // Decoder & software fallback pipeline
+        assertEquals("mediacodec", opts["hwdec"])
+        assertEquals("all", opts["hwdec-codecs"])
+        assertEquals("yes", opts["hwdec-software-fallback"])
+        assertEquals("0", opts["vd-lavc-threads"])
+        assertEquals("yes", opts["vd-lavc-fast"])
+        assertEquals("nonref", opts["vd-lavc-framedrop"])
+        assertEquals("nonref", opts["vd-lavc-skiploopfilter"])
+
+        // Seeking
+        assertEquals("no", opts["hr-seek"])
+        assertEquals("yes", opts["hr-seek-framedrop"])
+
+        // Audio
+        assertEquals("audiotrack,opensles", opts["ao"])
+        assertEquals("0.15", opts["audio-buffer"])
+        assertEquals("yes", opts["audio-pitch-correction"])
+        assertEquals("200", opts["volume-max"])
+
+        // Cache & lifecycle
+        assertEquals("yes", opts["cache"])
+        assertEquals("yes", opts["demuxer-seekable-cache"])
+        assertEquals("25", opts["demuxer-readahead-secs"])
+        assertEquals("41943040", opts["demuxer-max-bytes"])
+        assertEquals("25165824", opts["demuxer-max-back-bytes"])
+        assertEquals("yes", opts["keep-open"])
+        assertEquals("no", opts["save-position-on-quit"])
+
+        // Subtitles (mpv-android-lib 0.2.2 / mpv 0.39+ uses sub-outline-size instead of sub-border-size)
+        assertEquals("fuzzy", opts["sub-auto"])
+        assertEquals("no", opts["blend-subtitles"])
+        assertEquals("3", opts["sub-outline-size"])
+        assertEquals("1", opts["sub-shadow-offset"])
+
+        // profile=fast must precede explicit scaling/gpu-dumb-mode options
+        val keys = opts.keys.toList()
+        assertTrue(keys.indexOf("profile") < keys.indexOf("scale"))
+        assertTrue(keys.indexOf("profile") < keys.indexOf("gpu-dumb-mode"))
+    }
+
+    @Test
+    fun mpvPlaybackConfig_parsesMpvAndroidLibEndFileNodesCleanly() {
+        val eofNode = MPVNode.MapNode(
+            mapOf("reason" to MPVNode.StringNode("eof"))
+        )
+        val eofInfo = MpvPlaybackConfig.parseEndFileEvent(eofNode)
+        assertTrue(eofInfo.isEof)
+        assertFalse(eofInfo.isError)
+
+        val errNode = MPVNode.MapNode(
+            mapOf(
+                "reason" to MPVNode.StringNode("error"),
+                "file_error" to MPVNode.StringNode("loading failed")
+            )
+        )
+        val errInfo = MpvPlaybackConfig.parseEndFileEvent(errNode)
+        assertFalse(errInfo.isEof)
+        assertTrue(errInfo.isError)
+        assertEquals("loading failed", errInfo.errorMessage)
+
+        val unknownInfo = MpvPlaybackConfig.parseEndFileEvent(null)
+        assertFalse(unknownInfo.isEof)
+        assertFalse(unknownInfo.isError)
+    }
+
+    @Test
+    fun mpvPlaybackConfig_capsDemuxerCacheOnConstrainedRamDevices() {
+        val lowFlag = MpvPlaybackConfig.resolveCacheProfile(true, 4L * 1024 * 1024 * 1024, 256)
+        assertEquals("low_ram", lowFlag.tierLabel)
+        assertEquals(MpvPlaybackConfig.LOW_RAM_DEMUXER_MAX_BYTES, lowFlag.demuxerMaxBytes)
+        assertEquals(MpvPlaybackConfig.LOW_RAM_DEMUXER_MAX_BACK_BYTES, lowFlag.demuxerMaxBackBytes)
+        assertEquals(MpvPlaybackConfig.LOW_RAM_DEMUXER_READAHEAD_SECS, lowFlag.demuxerReadaheadSecs)
+
+        val lowRam2Gb = MpvPlaybackConfig.resolveCacheProfile(false, 2L * 1024 * 1024 * 1024, 256)
+        assertEquals("low_ram", lowRam2Gb.tierLabel)
+
+        val midRam3Gb = MpvPlaybackConfig.resolveCacheProfile(false, 3L * 1024 * 1024 * 1024, 256)
+        assertEquals("mid_ram", midRam3Gb.tierLabel)
+        assertEquals(MpvPlaybackConfig.MID_RAM_DEMUXER_MAX_BYTES, midRam3Gb.demuxerMaxBytes)
+        assertEquals(MpvPlaybackConfig.MID_RAM_DEMUXER_MAX_BACK_BYTES, midRam3Gb.demuxerMaxBackBytes)
+        assertEquals(MpvPlaybackConfig.MID_RAM_DEMUXER_READAHEAD_SECS, midRam3Gb.demuxerReadaheadSecs)
+
+        val lowOpts = MpvPlaybackConfig.buildOptions(
+            MediaProbeHelper.DECODER_AUTO, 0, true, false, false, "UTF-8", lowRam2Gb, null
+        )
+        assertEquals("mediacodec,mediacodec-copy,no", lowOpts["hwdec"])
+        assertEquals("no", lowOpts["sub-auto"])
+        assertEquals(MpvPlaybackConfig.LOW_RAM_DEMUXER_MAX_BYTES.toString(), lowOpts["demuxer-max-bytes"])
+        assertEquals(MpvPlaybackConfig.LOW_RAM_DEMUXER_MAX_BACK_BYTES.toString(), lowOpts["demuxer-max-back-bytes"])
+        assertEquals(MpvPlaybackConfig.LOW_RAM_DEMUXER_READAHEAD_SECS.toString(), lowOpts["demuxer-readahead-secs"])
+    }
+
+    @Test
+    fun codecAndDecoderFallback_preservesHwDefaultAndAccurateSwReporting() {
+        // Default Auto tries zero-copy MediaCodec HW first, copy fallback, then FFmpeg SW
+        assertEquals("mediacodec,mediacodec-copy,no", MediaProbeHelper.mpvHwdecValue(MediaProbeHelper.DECODER_AUTO))
+        assertEquals("mediacodec", MediaProbeHelper.mpvHwdecValue(MediaProbeHelper.DECODER_HW))
+
+        // Live hwdec-current reporting reflects actual active pipeline without claiming multiple SW decoders
+        assertEquals(MediaProbeHelper.DECODER_HW, MediaProbeHelper.decoderModeFromHwdecCurrent("mediacodec", MediaProbeHelper.DECODER_AUTO))
+        assertEquals(MediaProbeHelper.DECODER_HW_PLUS, MediaProbeHelper.decoderModeFromHwdecCurrent("mediacodec-copy", MediaProbeHelper.DECODER_AUTO))
+        assertEquals(MediaProbeHelper.DECODER_SW, MediaProbeHelper.decoderModeFromHwdecCurrent("no", MediaProbeHelper.DECODER_AUTO))
+        assertEquals(MediaProbeHelper.DECODER_SW, MediaProbeHelper.decoderModeFromHwdecCurrent("none", MediaProbeHelper.DECODER_HW))
+
+        // H.264 / HEVC / AV1 friendly names and modern codec identification
+        assertEquals("H.264 / AVC", MediaProbeHelper.friendlyCodec("video/avc"))
+        assertEquals("H.265 / HEVC", MediaProbeHelper.friendlyCodec("video/hevc"))
+        assertEquals("AV1", MediaProbeHelper.friendlyCodec("video/av01"))
+    }
+
+    @Test
+    fun seekCoordinator_handlesRepeatedRapidSeeksCleanly() {
+        val sc = SeekCoordinator()
+        val first = sc.requestSeek(10_000L, 120_000L, 1_000L, false)
+        assertTrue(first.dispatchNow)
+        assertEquals(10_000L, first.targetMs)
+
+        // Rapid scrub updates within debounce window are coalesced instead of flooding demuxer
+        val burst1 = sc.requestSeek(25_000L, 120_000L, 1_020L, false)
+        assertFalse(burst1.dispatchNow)
+        assertTrue(burst1.scheduleFlushDelayMs > 0L)
+
+        val burst2 = sc.requestSeek(45_000L, 120_000L, 1_040L, false)
+        assertFalse(burst2.dispatchNow)
+
+        // Finger release within cooldown updates pending target, then flush delivers final seek
+        val release = sc.requestSeek(60_000L, 120_000L, 1_055L, true)
+        assertFalse(release.dispatchNow)
+        val flushed = sc.popPendingFlush(1_200L)
+        assertTrue(flushed.dispatchNow)
+        assertEquals(60_000L, flushed.targetMs)
+    }
 }
+

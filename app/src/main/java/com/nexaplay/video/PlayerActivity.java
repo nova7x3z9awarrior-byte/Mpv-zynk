@@ -65,7 +65,8 @@ import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowCompat;
 import androidx.core.view.WindowInsetsCompat;
 import androidx.core.view.WindowInsetsControllerCompat;
-import dev.jdtech.mpv.MPVLib;
+import is.xyz.mpv.MPV;
+import is.xyz.mpv.MPVNode;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.InputStream;
@@ -79,7 +80,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * Single-engine video player powered exclusively by libmpv (dev.jdtech.mpv).
+ * Single-engine video player powered by mpv-android-lib (io.github.abdallahmehiz).
  * Preserves all existing UI, gestures, subtitle customizations, audio controls,
  * PiP, background playback, and Private Vault encrypted FD streaming.
  */
@@ -98,8 +99,8 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
     private static final long PAUSE_FADE_OUT_MS = 35L;
     private static final long SEEK_RESUME_FADE_MS = 40L;
 
-    // Single libmpv engine
-    @Nullable private MPVLib mpv;
+    // Single mpv-android-lib engine
+    @Nullable private MPV mpv;
     private boolean mpvObserverAttached = false;
     private boolean surfaceCreated = false;
     private int surfaceWidth = 0;
@@ -371,54 +372,56 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
         }
     };
 
-    private final MPVLib.EventObserver mpvEventObserver = new MPVLib.EventObserver() {
-        @Override public void event(int eventId) {
+    private final MPV.EventObserver mpvEventObserver = new MPV.EventObserver() {
+        @Override public void eventProperty(@NonNull String property) {}
+
+        @Override public void eventProperty(@NonNull String property, @NonNull MPVNode value) {}
+
+        @Override public void event(int eventId, @Nullable MPVNode data) {
             runOnUiThread(() -> {
                 if (isFinishing() || isDestroyed() || mpv == null) return;
-                if (eventId == MPVLib.MpvEvent.MPV_EVENT_FILE_LOADED) {
+                if (eventId == MPV.mpvEvent.MPV_EVENT_FILE_LOADED) {
                     handleMpvFileLoaded();
-                } else if (eventId == MPVLib.MpvEvent.MPV_EVENT_PLAYBACK_RESTART) {
+                } else if (eventId == MPV.mpvEvent.MPV_EVENT_PLAYBACK_RESTART) {
                     handleMpvPlaybackRestart();
-                } else if (eventId == MPVLib.MpvEvent.MPV_EVENT_VIDEO_RECONFIG) {
+                } else if (eventId == MPV.mpvEvent.MPV_EVENT_VIDEO_RECONFIG) {
                     handleMpvVideoReconfig();
-                } else if (eventId == MPVLib.MpvEvent.MPV_EVENT_SHUTDOWN) {
+                } else if (eventId == MPV.mpvEvent.MPV_EVENT_SHUTDOWN) {
                     if (btnPlayPause != null) btnPlayPause.setImageResource(R.drawable.ic_play);
-                }
-            });
-        }
+                } else if (eventId == MPV.mpvEvent.MPV_EVENT_END_FILE) {
+                    MpvPlaybackConfig.EndFileInfo info = MpvPlaybackConfig.parseEndFileEvent(data);
+                    if (info.isError) {
+                        handler.removeCallbacks(hwFallbackWatchdogRun);
+                        handler.removeCallbacks(audioFallbackWatchdogRun);
+                        lastPlaybackErrorCode = info.errorCode;
+                        lastPlaybackErrorMsg = info.errorMessage != null && !info.errorMessage.isEmpty()
+                                ? info.errorMessage
+                                : classifyMpvErrorMessage(info.errorCode, lastMpvSourceType);
+                        recordMpvDiagnostic("END_FILE_ERROR", lastMpvSourceType, info.errorCode, info.errorMessage);
 
-        @Override public void eventEndFile(int reason, int error) {
-            runOnUiThread(() -> {
-                if (isFinishing() || isDestroyed() || mpv == null) return;
-                if (reason == MPVLib.MpvEndFileReason.MPV_END_FILE_REASON_ERROR) {
-                    handler.removeCallbacks(hwFallbackWatchdogRun);
-                    handler.removeCallbacks(audioFallbackWatchdogRun);
-                    lastPlaybackErrorCode = error;
-                    lastPlaybackErrorMsg = classifyMpvErrorMessage(error, lastMpvSourceType);
-                    recordMpvDiagnostic("END_FILE_ERROR", lastMpvSourceType, error, null);
-
-                    VideoItem cur = getCurrentItem();
-                    if (!triedMediaStoreUriFallback && cur != null && !cur.isVaultItem
-                            && activePlayPath != null && !activePlayPath.startsWith("content://")) {
-                        Uri msUri = NexaPlaybackEngineHolder.resolveMediaStoreUri(cur);
-                        if (msUri != null) {
-                            triedMediaStoreUriFallback = true;
-                            long pos = getCurrentPositionMs();
-                            if (pos <= 0L && !pendingResumeApplied && pendingResumeMs > 0L) pos = pendingResumeMs;
-                            RestoreContext ctx = captureCurrentRestoreContext(pos, !isPausedByUser && !isEnded, activeDecoder);
-                            loadMediaInMpv(msUri.toString(), resolveKeyPath(cur), cur, currentProbe, ++playbackSeq, lastPreloadedSubs, ctx);
-                            return;
+                        VideoItem cur = getCurrentItem();
+                        if (!triedMediaStoreUriFallback && cur != null && !cur.isVaultItem
+                                && activePlayPath != null && !activePlayPath.startsWith("content://")) {
+                            Uri msUri = NexaPlaybackEngineHolder.resolveMediaStoreUri(cur);
+                            if (msUri != null) {
+                                triedMediaStoreUriFallback = true;
+                                long pos = getCurrentPositionMs();
+                                if (pos <= 0L && !pendingResumeApplied && pendingResumeMs > 0L) pos = pendingResumeMs;
+                                RestoreContext ctx = captureCurrentRestoreContext(pos, !isPausedByUser && !isEnded, activeDecoder);
+                                loadMediaInMpv(msUri.toString(), resolveKeyPath(cur), cur, currentProbe, ++playbackSeq, lastPreloadedSubs, ctx);
+                                return;
+                            }
                         }
-                    }
 
-                    if (!triggerNextDecoderFallback("mpv_end_file_error")) {
-                        Toast.makeText(PlayerActivity.this,
-                                lastPlaybackErrorMsg != null ? lastPlaybackErrorMsg : "Playback error — cannot play this video",
-                                Toast.LENGTH_SHORT).show();
+                        if (!triggerNextDecoderFallback("mpv_end_file_error")) {
+                            Toast.makeText(PlayerActivity.this,
+                                    lastPlaybackErrorMsg != null ? lastPlaybackErrorMsg : "Playback error — cannot play this video",
+                                    Toast.LENGTH_SHORT).show();
+                        }
+                    } else if (info.isEof && !mpvMediaEndedSent) {
+                        mpvMediaEndedSent = true;
+                        handlePlaybackEnded();
                     }
-                } else if (reason == MPVLib.MpvEndFileReason.MPV_END_FILE_REASON_EOF && !mpvMediaEndedSent) {
-                    mpvMediaEndedSent = true;
-                    handlePlaybackEnded();
                 }
             });
         }
@@ -522,12 +525,12 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
         }
     };
 
-    private final MPVLib.LogObserver mpvLogObserver = new MPVLib.LogObserver() {
+    private final MPV.LogObserver mpvLogObserver = new MPV.LogObserver() {
         @Override
-        public void logMessage(String prefix, int level, String text) {
-            if (level > MPVLib.MpvLogLevel.MPV_LOG_LEVEL_ERROR) return;
+        public void logMessage(@NonNull String prefix, int level, @NonNull String text) {
+            if (level > MPV.mpvLogLevel.MPV_LOG_LEVEL_ERROR) return;
             String msg = "[" + prefix + "] " + text;
-            if (level <= MPVLib.MpvLogLevel.MPV_LOG_LEVEL_FATAL) {
+            if (level <= MPV.mpvLogLevel.MPV_LOG_LEVEL_FATAL) {
                 Log.e("ZynkMpv", msg);
             } else {
                 Log.w("ZynkMpv", msg);
@@ -853,9 +856,9 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
     // --- LIBMPV ENGINE LIFECYCLE ---
 
     @Nullable
-    private MPVLib ensureMpvEngine() {
+    private MPV ensureMpvEngine() {
         NexaPlaybackEngineHolder holder = NexaPlaybackEngineHolder.get();
-        MPVLib prevMpv = mpv;
+        MPV prevMpv = mpv;
         mpv = holder.ensureMpv(this, prefs);
         if (mpv != prevMpv) {
             lastAppliedHwdec = null;
@@ -902,17 +905,19 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
         try {
             mpv.attachSurface(surface);
             NexaPlaybackEngineHolder.get().surfaceAttached = true;
+            mpv.setOptionString("force-window", "yes");
             if (width > 0 && height > 0) {
                 mpv.setPropertyString("android-surface-size", width + "x" + height);
             }
             setMpvVo(videoDisplayEnabled);
+            applyMpvRatioAndTransform();
         } catch (Throwable ignored) {}
     }
 
     private void setMpvVo(boolean enabled) {
         if (mpv == null) return;
         NexaPlaybackEngineHolder holder = NexaPlaybackEngineHolder.get();
-        String wantVo = enabled ? "gpu" : "null";
+        String wantVo = (enabled && holder.surfaceAttached) ? "gpu" : "null";
         if (wantVo.equals(holder.lastAppliedVo)) return;
         try {
             mpv.setPropertyString("vo", wantVo);
@@ -923,7 +928,12 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
     private void detachMpvSurface() {
         NexaPlaybackEngineHolder holder = NexaPlaybackEngineHolder.get();
         if (mpv != null && holder.surfaceAttached) {
-            try { mpv.detachSurface(); } catch (Throwable ignored) {}
+            try {
+                mpv.setPropertyString("vo", "null");
+                mpv.setPropertyString("force-window", "no");
+                mpv.detachSurface();
+                holder.lastAppliedVo = "null";
+            } catch (Throwable ignored) {}
         }
         holder.surfaceAttached = false;
     }
@@ -1004,6 +1014,7 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
             triggerStartupAudioRampIfNeeded();
         }
 
+        syncActiveDecoderFromMpv();
         syncStateToEngineHolder();
         updatePipParams();
     }
@@ -1020,6 +1031,7 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
         } else if (!isPausedByUser && !isMuted) {
             triggerStartupAudioRampIfNeeded();
         }
+        syncActiveDecoderFromMpv();
         onVideoDimensionsReady();
     }
 
@@ -1042,10 +1054,35 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
         if (videoWidth > 0 && videoHeight > 0) {
             voutReceived = true;
             handler.removeCallbacks(hwFallbackWatchdogRun);
+            syncActiveDecoderFromMpv();
             updateItemDimensionsFromEngine(videoWidth, videoHeight);
             syncStateToEngineHolder();
             updatePipParams();
         }
+    }
+
+    private void syncActiveDecoderFromMpv() {
+        if (mpv == null) return;
+        try {
+            String liveHw = mpv.getPropertyString("hwdec-current");
+            if (liveHw == null) return;
+            NexaPlaybackEngineHolder.get().hwdecCurrent = liveHw;
+            int fileOverride = (activeKeyPath != null && prefs != null) ? prefs.getFileDecoderMode(activeKeyPath) : -1;
+            int reqMode = fileOverride >= 0 ? fileOverride : decoderMode;
+            String trimmed = liveHw.trim().toLowerCase(Locale.US);
+            if (("no".equals(trimmed) || "none".equals(trimmed) || trimmed.isEmpty())
+                    && !voutReceived && reqMode != MediaProbeHelper.DECODER_SW) {
+                return;
+            }
+            int liveMode = MediaProbeHelper.decoderModeFromHwdecCurrent(liveHw, reqMode);
+            if (liveMode != activeDecoder) {
+                activeDecoder = liveMode;
+                activeEngineSlot = MediaProbeHelper.slotForDecoder(liveMode);
+                NexaPlaybackEngineHolder.get().activeDecoder = liveMode;
+                applySwPerformanceTuning(liveMode == MediaProbeHelper.DECODER_SW);
+                updateDecoderBadgeUi();
+            }
+        } catch (Throwable ignored) {}
     }
 
     private void handleMpvTimePos(long posMs) {
@@ -1173,7 +1210,8 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
     private void applySwPerformanceTuning(boolean isSw) {
         if (mpv == null) return;
         try {
-            mpv.setPropertyString("vd-lavc-skiploopfilter", isSw ? "nonkey" : "default");
+            mpv.setPropertyString("vd-lavc-skiploopfilter", "nonref");
+            mpv.setPropertyString("vd-lavc-framedrop", "nonref");
             mpv.setPropertyString("framedrop", "vo");
         } catch (Throwable ignored) {}
     }
@@ -1207,11 +1245,7 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
         if (noisyReceiverRegistered) return;
         try {
             IntentFilter f = new IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY);
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                registerReceiver(noisyReceiver, f, Context.RECEIVER_NOT_EXPORTED);
-            } else {
-                registerReceiver(noisyReceiver, f);
-            }
+            ContextCompat.registerReceiver(this, noisyReceiver, f, ContextCompat.RECEIVER_NOT_EXPORTED);
             noisyReceiverRegistered = true;
         } catch (Exception ignored) {}
     }
@@ -1220,11 +1254,7 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
         if (pipReceiverRegistered) return;
         try {
             IntentFilter f = new IntentFilter(ACTION_PIP_CONTROL);
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                registerReceiver(pipControlReceiver, f, Context.RECEIVER_NOT_EXPORTED);
-            } else {
-                registerReceiver(pipControlReceiver, f);
-            }
+            ContextCompat.registerReceiver(this, pipControlReceiver, f, ContextCompat.RECEIVER_NOT_EXPORTED);
             pipReceiverRegistered = true;
         } catch (Exception ignored) {}
     }
@@ -2633,7 +2663,7 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
             int seq,
             @Nullable PreloadedSubtitles preSubs,
             @Nullable RestoreContext restoreCtx) {
-        MPVLib instance = ensureMpvEngine();
+        MPV instance = ensureMpvEngine();
         if (instance == null) {
             recordMpvDiagnostic("mpv_init_failed", lastMpvSourceType, 0, null);
             Toast.makeText(this, "libmpv engine failed to initialize", Toast.LENGTH_SHORT).show();
@@ -2810,7 +2840,7 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
                 instance.setPropertyString("sub-codepage", wantCodepage);
                 lastAppliedSubCodepage = wantCodepage;
             }
-            boolean pitchNeeded = Math.abs(currentSpeed - 1.0f) > 0.02f && prefs.isPitchPreserveSpeed();
+            boolean pitchNeeded = prefs.isPitchPreserveSpeed();
             if (lastAppliedPitchCorrection == null || lastAppliedPitchCorrection != pitchNeeded) {
                 instance.setPropertyBoolean("audio-pitch-correction", pitchNeeded);
                 lastAppliedPitchCorrection = pitchNeeded;
@@ -3130,8 +3160,8 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
             mpv.setPropertyString("sub-color", String.format(Locale.US, "#%06X", prefs.getSubColor() & 0xFFFFFF));
             int bgOp = Math.max(0, Math.min(255, prefs.getSubBgOpacity()));
             mpv.setPropertyString("sub-back-color", String.format(Locale.US, "#%02X000000", bgOp));
-            mpv.setPropertyDouble("sub-border-size", Math.max(0.0, prefs.getSubOutlineThickness() * 1.4));
-            mpv.setPropertyDouble("sub-shadow-offset", prefs.isSubShadowEnabled() ? 1.5 : 0.0);
+            mpv.setPropertyDouble("sub-outline-size", Math.max(0.0, prefs.getSubOutlineThickness() * 1.5));
+            mpv.setPropertyDouble("sub-shadow-offset", prefs.isSubShadowEnabled() ? 1.0 : 0.0);
             mpv.setPropertyBoolean("sub-bold", prefs.isSubBold());
             float yNorm = prefs.getSubPosYNorm();
             int posPct = yNorm >= 0.1f && yNorm <= 0.98f ? Math.round(yNorm * 100f) : 95;
@@ -3774,7 +3804,7 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
     private void applySpecificSpeedToActiveEngine(float speed) {
         if (mpv != null) {
             try {
-                boolean pitchNeeded = Math.abs(speed - 1.0f) > 0.02f && (prefs == null || prefs.isPitchPreserveSpeed());
+                boolean pitchNeeded = prefs == null || prefs.isPitchPreserveSpeed();
                 if (lastAppliedPitchCorrection == null || lastAppliedPitchCorrection != pitchNeeded) {
                     mpv.setPropertyBoolean("audio-pitch-correction", pitchNeeded);
                     lastAppliedPitchCorrection = pitchNeeded;
@@ -3908,19 +3938,26 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
                 lastAppliedVideoRotate = rot;
             }
             boolean mirrorActive = !inPip && isMirrored;
-            String wantHwdec = null;
+            String wantVf = mirrorActive ? "hflip" : "";
+            boolean vfChanged = !wantVf.equals(lastAppliedVf);
             if (mirrorActive && (activeDecoder == MediaProbeHelper.DECODER_HW || activeDecoder == MediaProbeHelper.DECODER_AUTO)) {
                 // CPU/GPU video filter hflip requires non-zero-copy frames on Android MediaCodec
-                wantHwdec = "mediacodec-copy";
-            } else if (!mirrorActive) {
-                wantHwdec = MediaProbeHelper.mpvHwdecValue(activeDecoder);
+                String copyHwdec = "mediacodec-copy";
+                if (!copyHwdec.equals(lastAppliedHwdec)) {
+                    mpv.setPropertyString("hwdec", copyHwdec);
+                    lastAppliedHwdec = copyHwdec;
+                }
+            } else if (!mirrorActive && vfChanged && "hflip".equals(lastAppliedVf)) {
+                int fileOverride = (activeKeyPath != null && prefs != null) ? prefs.getFileDecoderMode(activeKeyPath) : -1;
+                int baseMode = fileOverride >= 0 ? fileOverride : decoderMode;
+                int restoreMode = fallbackAttempted ? activeDecoder : baseMode;
+                String wantHwdec = MediaProbeHelper.mpvHwdecValue(restoreMode);
+                if (!wantHwdec.equals(lastAppliedHwdec)) {
+                    mpv.setPropertyString("hwdec", wantHwdec);
+                    lastAppliedHwdec = wantHwdec;
+                }
             }
-            if (wantHwdec != null && !wantHwdec.equals(lastAppliedHwdec)) {
-                mpv.setPropertyString("hwdec", wantHwdec);
-                lastAppliedHwdec = wantHwdec;
-            }
-            String wantVf = mirrorActive ? "hflip" : "";
-            if (!wantVf.equals(lastAppliedVf)) {
+            if (vfChanged) {
                 mpv.setPropertyString("vf", wantVf);
                 lastAppliedVf = wantVf;
             }
@@ -4617,7 +4654,10 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
                 Integer drops = mpv.getPropertyInt("frame-drop-count");
                 Integer decDrops = mpv.getPropertyInt("decoder-frame-drop-count");
                 Double cacheDur = mpv.getPropertyDouble("demuxer-cache-duration");
-                if (hwCur != null && !hwCur.isEmpty()) live.append("HWDec Current: ").append(hwCur).append('\n');
+                if (hwCur != null && !hwCur.isEmpty()) {
+                    boolean isSwLive = "no".equalsIgnoreCase(hwCur.trim()) || "none".equalsIgnoreCase(hwCur.trim());
+                    live.append("HWDec Current: ").append(isSwLive ? "no (FFmpeg SW)" : hwCur).append('\n');
+                }
                 if (vCodec != null && !vCodec.isEmpty()) live.append("Live Video: ").append(vCodec).append('\n');
                 if (aCodec != null && !aCodec.isEmpty()) live.append("Live Audio: ").append(aCodec).append('\n');
                 if (fps != null && !fps.isNaN() && fps > 0) {
@@ -4852,7 +4892,7 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
         prefs.setSwAudioDecoder(enabled);
         if (mpv != null) {
             try {
-                mpv.setPropertyString("ad-lavc-threads", enabled ? "0" : "0");
+                mpv.setPropertyString("ad-lavc-threads", "0");
             } catch (Throwable ignored) {}
         }
         showHud(enabled ? "SW Audio Decoder: ON" : "SW Audio Decoder: OFF");

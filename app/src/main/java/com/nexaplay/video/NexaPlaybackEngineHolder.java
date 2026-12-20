@@ -16,18 +16,20 @@ import android.os.ParcelFileDescriptor;
 import android.provider.MediaStore;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
-import dev.jdtech.mpv.MPVLib;
+import is.xyz.mpv.MPV;
+import is.xyz.mpv.MPVNode;
 import org.json.JSONArray;
 import org.json.JSONObject;
 import java.io.File;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 
 /**
- * Single-engine playback holder powered exclusively by libmpv (dev.jdtech.mpv).
- * Optimized for low-end Android devices, fast keyframe/exact seeking, zero startup
- * click/pop sound, HW/HW+/SW decoding with Auto HW-to-SW fallback, and Private Vault FDs.
+ * Single-engine playback holder powered by mpv-android-lib (io.github.abdallahmehiz).
+ * Configured with Neo-X GPU/OpenGL ES rendering, MediaCodec HW + FFmpeg SW fallback,
+ * fast keyframe/exact seeking, zero startup click/pop sound, and Private Vault FDs.
  */
 public final class NexaPlaybackEngineHolder {
 
@@ -101,7 +103,7 @@ public final class NexaPlaybackEngineHolder {
 
     private NexaPlaybackEngineHolder() {}
 
-    @Nullable public MPVLib mpv;
+    @Nullable public MPV mpv;
     public boolean mpvInitialized = false;
     public boolean surfaceAttached = false;
 
@@ -155,124 +157,57 @@ public final class NexaPlaybackEngineHolder {
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     @Nullable private Context appContext;
     private boolean headlessMode = false;
-    @Nullable private MPVLib.EventObserver headlessObserver;
+    @Nullable private MPV.EventObserver headlessObserver;
 
     public String lastAppliedAf = "";
     public String lastAppliedVo = "gpu";
 
     public static String mpvAudioOutputValue(int audioOutMode) {
-        switch (audioOutMode) {
-            case 1: return "opensles,audiotrack";
-            case 2: return "audiotrack";
-            case 0:
-            default: return "audiotrack,aaudio,opensles";
-        }
+        return MpvPlaybackConfig.mpvAudioOutputValue(audioOutMode);
     }
 
     @Nullable
-    public MPVLib ensureMpv(@NonNull Context context, @NonNull PrefsManager prefs) {
+    public String refreshHwdecCurrent() {
+        MPV instance = mpv;
+        if (instance == null || !mpvInitialized) return hwdecCurrent;
+        try {
+            String live = instance.getPropertyString("hwdec-current");
+            if (live != null) {
+                hwdecCurrent = live;
+            }
+        } catch (Throwable ignored) {}
+        return hwdecCurrent;
+    }
+
+    @Nullable
+    public MPV ensureMpv(@NonNull Context context, @NonNull PrefsManager prefs) {
         appContext = context.getApplicationContext();
         if (mpv != null && mpvInitialized) {
             return mpv;
         }
         try {
-            MPVLib instance = MPVLib.create(appContext);
-            // Core rendering: Android GPU OpenGL ES with low-end friendly scalers
-            instance.setOptionString("config", "no");
-            instance.setOptionString("vo", "gpu");
-            instance.setOptionString("gpu-context", "android");
-            instance.setOptionString("opengl-es", "yes");
-            instance.setOptionString("force-window", "yes");
-            instance.setOptionString("idle", "yes");
-            instance.setOptionString("keep-open", "yes");
-            instance.setOptionString("osc", "no");
-            instance.setOptionString("osd-level", "0");
-            instance.setOptionString("input-default-bindings", "no");
-            instance.setOptionString("input-vo-keyboard", "no");
-            instance.setOptionString("save-position-on-quit", "no");
-
-            // Low-end & 10-bit HDR GPU optimization
-            instance.setOptionString("profile", "fast");
-            instance.setOptionString("opengl-pbo", "no");
-            instance.setOptionString("scale", "bilinear");
-            instance.setOptionString("cscale", "bilinear");
-            instance.setOptionString("dscale", "bilinear");
-            instance.setOptionString("dither-depth", "no");
-            instance.setOptionString("correct-downscaling", "no");
-            instance.setOptionString("linear-downscaling", "no");
-            instance.setOptionString("sigmoid-upscaling", "no");
-            instance.setOptionString("deband", "no");
-            instance.setOptionString("hdr-compute-peak", "no");
-            instance.setOptionString("tone-mapping", "clip");
-            instance.setOptionString("target-colorspace-hint", "no");
-            instance.setOptionString("framedrop", "vo");
-            instance.setOptionString("video-sync", "audio");
-            instance.setOptionString("vd-lavc-threads", "0");
-            instance.setOptionString("vd-lavc-fast", "yes");
-            instance.setOptionString("sws-fast", "yes");
-
-            // Persistent GPU shader cache avoids recompiling GLSL shaders on every start
-            try {
-                File shaderCacheDir = new File(appContext.getCacheDir(), "mpv-shaders");
-                if (!shaderCacheDir.exists()) shaderCacheDir.mkdirs();
-                if (shaderCacheDir.isDirectory()) {
-                    instance.setOptionString("gpu-shader-cache-dir", shaderCacheDir.getAbsolutePath());
-                }
-            } catch (Throwable ignored) {}
-
-            // Fast startup probing and smooth seeking without stalling local playback
-            instance.setOptionString("demuxer-lavf-probesize", "1048576");
-            instance.setOptionString("demuxer-lavf-analyzeduration", "0.5");
-            instance.setOptionString("cache", "yes");
-            instance.setOptionString("demuxer-max-bytes", "32MiB");
-            instance.setOptionString("demuxer-max-back-bytes", "16MiB");
-            instance.setOptionString("demuxer-readahead-secs", "5");
-            instance.setOptionString("demuxer-seekable-cache", "yes");
-            instance.setOptionString("cache-pause", "no");
-            instance.setOptionString("hr-seek", "no");
-            instance.setOptionString("hr-seek-framedrop", "yes");
-
-            // HW/SW decoding (Auto prefers MediaCodec zero-copy -> copy -> SW)
-            instance.setOptionString("hwdec", MediaProbeHelper.mpvHwdecValue(prefs.getDecoderMode()));
-            instance.setOptionString("hwdec-codecs", "all");
-            instance.setOptionString("hwdec-software-fallback", "yes");
-
-            // Audio: stereo output avoids slow Android 5.1->2.0 AudioFlinger mixer stalls on start/resume
-            instance.setOptionString("ao", mpvAudioOutputValue(prefs.getAudioOutputMode()));
-            instance.setOptionString("audio-channels", "stereo");
-            instance.setOptionString("audio-stream-silence", "no");
-            instance.setOptionString("audio-wait-open", "0");
-            instance.setOptionString("audio-buffer", "0.2");
-            instance.setOptionString("volume-max", "200");
-            instance.setOptionString("audio-pitch-correction", "no");
-            if (prefs.isSwAudioDecoder()) {
-                instance.setOptionString("ad-lavc-threads", "0");
+            String configDir = MpvPlaybackConfig.ensureMpvConfigDir(appContext);
+            String cacheDir = MpvPlaybackConfig.ensureShaderCacheDir(appContext);
+            MPV instance = new MPV(appContext, configDir, cacheDir);
+            Map<String, String> options = MpvPlaybackConfig.buildOptions(appContext, prefs);
+            for (Map.Entry<String, String> entry : options.entrySet()) {
+                instance.setOptionString(entry.getKey(), entry.getValue());
             }
 
-            // Subtitles: enable ASS parsing and track decoding cleanly
-            instance.setOptionString("sub-auto", "no"); // Zynk manages folder auto-load & customization
-            instance.setOptionString("sub-visibility", "no"); // Shown via SubtitleOverlayView for text tracks
-            instance.setOptionString("secondary-sid", "no");
-            instance.setOptionString("sub-ass", "yes");
-            instance.setOptionString("sub-codepage", prefs.getSubEncoding());
-
-            instance.requestLogMessages("warn");
-            instance.init();
-
             // Observe core properties once for the lifetime of the mpv instance
-            instance.observeProperty("time-pos", MPVLib.MpvFormat.MPV_FORMAT_DOUBLE);
-            instance.observeProperty("duration", MPVLib.MpvFormat.MPV_FORMAT_DOUBLE);
-            instance.observeProperty("pause", MPVLib.MpvFormat.MPV_FORMAT_FLAG);
-            instance.observeProperty("eof-reached", MPVLib.MpvFormat.MPV_FORMAT_FLAG);
-            instance.observeProperty("hwdec-current", MPVLib.MpvFormat.MPV_FORMAT_STRING);
-            instance.observeProperty("sub-text", MPVLib.MpvFormat.MPV_FORMAT_STRING);
-            instance.observeProperty("video-params/w", MPVLib.MpvFormat.MPV_FORMAT_INT64);
-            instance.observeProperty("video-params/h", MPVLib.MpvFormat.MPV_FORMAT_INT64);
-            instance.observeProperty("video-params/par", MPVLib.MpvFormat.MPV_FORMAT_DOUBLE);
-            instance.observeProperty("track-list/count", MPVLib.MpvFormat.MPV_FORMAT_INT64);
+            instance.observeProperty("time-pos", MPV.mpvFormat.MPV_FORMAT_DOUBLE);
+            instance.observeProperty("duration", MPV.mpvFormat.MPV_FORMAT_DOUBLE);
+            instance.observeProperty("pause", MPV.mpvFormat.MPV_FORMAT_FLAG);
+            instance.observeProperty("eof-reached", MPV.mpvFormat.MPV_FORMAT_FLAG);
+            instance.observeProperty("hwdec-current", MPV.mpvFormat.MPV_FORMAT_STRING);
+            instance.observeProperty("sub-text", MPV.mpvFormat.MPV_FORMAT_STRING);
+            instance.observeProperty("video-params/w", MPV.mpvFormat.MPV_FORMAT_INT64);
+            instance.observeProperty("video-params/h", MPV.mpvFormat.MPV_FORMAT_INT64);
+            instance.observeProperty("video-params/par", MPV.mpvFormat.MPV_FORMAT_DOUBLE);
+            instance.observeProperty("track-list/count", MPV.mpvFormat.MPV_FORMAT_INT64);
 
             mpv = instance;
-            mpvInitialized = true;
+            mpvInitialized = instance.isInitialized();
             lastAppliedVo = "gpu";
             return instance;
         } catch (Throwable t) {
@@ -282,7 +217,7 @@ public final class NexaPlaybackEngineHolder {
         }
     }
 
-    public static List<MpvTrack> parseTrackList(@Nullable MPVLib instance, @Nullable String wantType) {
+    public static List<MpvTrack> parseTrackList(@Nullable MPV instance, @Nullable String wantType) {
         ArrayList<MpvTrack> out = new ArrayList<>();
         if (instance == null) return out;
         try {
@@ -311,14 +246,22 @@ public final class NexaPlaybackEngineHolder {
     public void setHeadlessMode(@Nullable Context context, boolean enabled) {
         if (context != null) appContext = context.getApplicationContext();
         headlessMode = enabled;
-        MPVLib instance = mpv;
+        MPV instance = mpv;
         if (instance == null) return;
         if (headlessObserver != null) {
             try { instance.removeObserver(headlessObserver); } catch (Throwable ignored) {}
         }
         if (enabled && (attachedCallbacks == null || !activityInForeground)) {
             if (headlessObserver == null) {
-                headlessObserver = new MPVLib.EventObserver() {
+                headlessObserver = new MPV.EventObserver() {
+                    @Override public void eventProperty(@NonNull String property) {}
+
+                    @Override public void eventProperty(@NonNull String property, long value) {}
+
+                    @Override public void eventProperty(@NonNull String property, @NonNull String value) {}
+
+                    @Override public void eventProperty(@NonNull String property, @NonNull MPVNode value) {}
+
                     @Override public void eventProperty(@NonNull String property, double value) {
                         if ("time-pos".equals(property) && !Double.isNaN(value) && value >= 0.0) {
                             lastPosMs = Math.round(value * 1000.0);
@@ -342,15 +285,15 @@ public final class NexaPlaybackEngineHolder {
                         });
                     }
 
-                    @Override public void eventEndFile(int reason, int error) {
-                        if (!headlessMode || (attachedCallbacks != null && activityInForeground)) return;
+                    @Override public void event(int eventId, @Nullable MPVNode data) {
+                        if (eventId != MPV.mpvEvent.MPV_EVENT_END_FILE) return;
+                        MpvPlaybackConfig.EndFileInfo info = MpvPlaybackConfig.parseEndFileEvent(data);
+                        if (!info.isError || !headlessMode || (attachedCallbacks != null && activityInForeground)) return;
                         mainHandler.post(() -> {
                             if (!headlessMode || (attachedCallbacks != null && activityInForeground)) return;
-                            if (reason == MPVLib.MpvEndFileReason.MPV_END_FILE_REASON_ERROR) {
-                                isPausedByUser = true;
-                                updateSessionState(PlaybackState.STATE_ERROR);
-                                if (appContext != null) NexaPlaybackService.updateIfRunning(appContext);
-                            }
+                            isPausedByUser = true;
+                            updateSessionState(PlaybackState.STATE_ERROR);
+                            if (appContext != null) NexaPlaybackService.updateIfRunning(appContext);
                         });
                     }
                 };
@@ -360,7 +303,7 @@ public final class NexaPlaybackEngineHolder {
     }
 
     public void applyAudioFilter(@Nullable PrefsManager prefs) {
-        MPVLib instance = mpv;
+        MPV instance = mpv;
         if (instance == null || prefs == null) return;
         try {
             int preset = prefs.getEqPresetIndex();
@@ -491,7 +434,7 @@ public final class NexaPlaybackEngineHolder {
     }
 
     public boolean isPlaybackRunning() {
-        MPVLib instance = mpv;
+        MPV instance = mpv;
         if (instance == null || !mpvInitialized) return false;
         try {
             Boolean paused = instance.getPropertyBoolean("pause");
@@ -503,7 +446,7 @@ public final class NexaPlaybackEngineHolder {
     }
 
     public long getCurrentPositionMs() {
-        MPVLib instance = mpv;
+        MPV instance = mpv;
         if (instance != null && mpvInitialized) {
             try {
                 Double pos = instance.getPropertyDouble("time-pos");
@@ -517,7 +460,7 @@ public final class NexaPlaybackEngineHolder {
     }
 
     public long getTotalDurationMs() {
-        MPVLib instance = mpv;
+        MPV instance = mpv;
         if (instance != null && mpvInitialized) {
             try {
                 Double d = instance.getPropertyDouble("duration");
@@ -562,7 +505,7 @@ public final class NexaPlaybackEngineHolder {
             cb.onServicePlayPause();
             return;
         }
-        MPVLib instance = mpv;
+        MPV instance = mpv;
         if (instance == null || !mpvInitialized) return;
         if (isPlaybackRunning() || (!isPausedByUser && !isEnded)) {
             isPausedByUser = true;
@@ -635,7 +578,7 @@ public final class NexaPlaybackEngineHolder {
         VideoItem item = getCurrentPlaylistItem();
         if (item == null) return;
         PrefsManager pm = new PrefsManager(appContext);
-        MPVLib instance = ensureMpv(appContext, pm);
+        MPV instance = ensureMpv(appContext, pm);
         if (instance == null) return;
 
         boolean isVault = item.isVaultItem && item.vaultFileName != null && !item.vaultFileName.isEmpty();
@@ -721,7 +664,7 @@ public final class NexaPlaybackEngineHolder {
                 focusListener = focusChange -> {
                     if (focusChange == AudioManager.AUDIOFOCUS_LOSS
                             || focusChange == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT) {
-                        MPVLib instance = mpv;
+                        MPV instance = mpv;
                         if (instance != null && mpvInitialized) {
                             try { instance.setPropertyBoolean("pause", true); } catch (Throwable ignored) {}
                         }
@@ -796,7 +739,7 @@ public final class NexaPlaybackEngineHolder {
     public void stopAndReleasePlayerOnly() {
         headlessMode = false;
         mainHandler.removeCallbacksAndMessages(null);
-        MPVLib instance = mpv;
+        MPV instance = mpv;
         if (instance != null) {
             if (headlessObserver != null) {
                 try { instance.removeObserver(headlessObserver); } catch (Throwable ignored) {}
@@ -804,10 +747,14 @@ public final class NexaPlaybackEngineHolder {
             try { instance.setPropertyDouble("volume", 0.0); } catch (Throwable ignored) {}
             try { instance.command(new String[]{"stop"}); } catch (Throwable ignored) {}
             if (surfaceAttached) {
-                try { instance.detachSurface(); } catch (Throwable ignored) {}
+                try {
+                    instance.setPropertyString("vo", "null");
+                    instance.setPropertyString("force-window", "no");
+                    instance.detachSurface();
+                } catch (Throwable ignored) {}
                 surfaceAttached = false;
             }
-            try { instance.destroy(); } catch (Throwable ignored) {}
+            try { instance.close(); } catch (Throwable ignored) {}
             mpv = null;
         }
         mpvInitialized = false;

@@ -6,6 +6,7 @@ import android.media.MediaExtractor;
 import android.media.MediaFormat;
 import android.media.MediaMetadataRetriever;
 import android.net.Uri;
+import android.os.Build;
 import androidx.annotation.Nullable;
 import java.io.File;
 import java.util.ArrayList;
@@ -128,7 +129,8 @@ public final class MediaProbeHelper {
             if (!videoMime.toLowerCase(Locale.US).contains("hevc")) return false;
             return videoProfile == MediaCodecInfo.CodecProfileLevel.HEVCProfileMain10
                     || videoProfile == MediaCodecInfo.CodecProfileLevel.HEVCProfileMain10HDR10
-                    || videoProfile == MediaCodecInfo.CodecProfileLevel.HEVCProfileMain10HDR10Plus;
+                    || (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
+                    && videoProfile == MediaCodecInfo.CodecProfileLevel.HEVCProfileMain10HDR10Plus);
         }
     }
 
@@ -391,7 +393,7 @@ public final class MediaProbeHelper {
 
         String[] decNames = {"Auto", "HW", "HW+", "SW"};
         String[] aoutNames = {"Auto (AudioTrack + OpenSL)", "OpenSL ES", "AudioTrack Direct"};
-        sb.append("Engine: libmpv (FFmpeg + libass)\n");
+        sb.append("Engine: mpv-android-lib 0.2.2 (FFmpeg + libass)\n");
         sb.append("Active Decoder: ").append(decNames[Math.max(0, Math.min(3, activeDecoder))])
                 .append(" (Setting: ").append(decNames[Math.max(0, Math.min(3, userDecoderMode))]).append(")\n");
         sb.append("Audio Output: ").append(aoutNames[Math.max(0, Math.min(2, audioOutMode))]).append('\n');
