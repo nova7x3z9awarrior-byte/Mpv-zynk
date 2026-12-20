@@ -1,4 +1,4 @@
-name: Build Nexa Player APK
+name: Build Zynk Player APK and Release
 
 on:
   push:
@@ -11,15 +11,15 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
-  group: nexa-apk-${{ github.ref }}
+  group: zynk-apk-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
   build:
-    name: Build Android APK and run tests
+    name: Build release APK and run tests
     runs-on: ubuntu-latest
     timeout-minutes: 60
 
@@ -38,7 +38,7 @@ jobs:
         uses: android-actions/setup-android@v4
         with:
           accept-android-sdk-licenses: true
-          packages: "platform-tools platforms;android-36.1 build-tools;36.0.0"
+          packages: "platform-tools platforms;android-37 build-tools;36.0.0"
 
       - name: Make Gradle wrapper executable
         run: chmod +x ./gradlew
@@ -52,7 +52,15 @@ jobs:
           -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048
           -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
 
-      # Build first so a flaky emulator/Robolectric download cannot prevent APK creation.
+      - name: Create temporary release signing key
+        if: github.event_name != 'pull_request'
+        run: >-
+          keytool -genkeypair -v -keystore my-upload-key.jks
+          -storepass "${{ github.run_id }}-zynk-store"
+          -alias upload -keypass "${{ github.run_id }}-zynk-key"
+          -keyalg RSA -keysize 2048 -validity 10000
+          -dname "CN=Zynk Player,O=Zynk,C=US"
+
       - name: Assemble debug APK
         run: ./gradlew --no-daemon :app:assembleDebug --stacktrace
 
@@ -64,8 +72,33 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-      # Robolectric may need to download Android framework artifacts at test time.
-      # Keep test failures visible, but do not block delivery of a successfully built APK.
+      - name: Assemble optimized release APK
+        if: github.event_name != 'pull_request'
+        env:
+          KEYSTORE_PATH: ${{ github.workspace }}/my-upload-key.jks
+          STORE_PASSWORD: ${{ github.run_id }}-zynk-store
+          KEY_PASSWORD: ${{ github.run_id }}-zynk-key
+        run: ./gradlew --no-daemon :app:assembleRelease --stacktrace
+
+      - name: Upload release APK artifact
+        if: github.event_name != 'pull_request'
+        uses: actions/upload-artifact@v7
+        with:
+          name: zynk-player-release-apk
+          path: app/build/outputs/apk/release/*.apk
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Publish GitHub Release
+        if: github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="v3.0-build.${GITHUB_RUN_NUMBER}"
+          gh release create "$TAG" app/build/outputs/apk/release/*.apk \
+            --title "Zynk Player $TAG" \
+            --notes "Automated optimized release build from commit ${GITHUB_SHA}.\n\nSigned with a temporary CI key. This APK installs normally, but future builds signed with a different temporary key cannot update it in place; uninstall the previous build before installing a later CI release."
+
       - name: Run unit tests
         id: unit-tests
         continue-on-error: true
@@ -86,5 +119,5 @@ jobs:
           if [ "${{ steps.unit-tests.outcome }}" = "success" ]; then
             echo "Unit tests passed."
           else
-            echo "::warning::Unit tests failed or could not download a Robolectric artifact. The APK build was completed independently; inspect the uploaded test report."
+            echo "::warning::Unit tests failed or could not download a Robolectric artifact. APK build completed independently; inspect the uploaded test report."
           fi
