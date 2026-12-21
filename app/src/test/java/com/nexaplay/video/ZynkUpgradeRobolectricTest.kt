@@ -629,7 +629,7 @@ class ZynkUpgradeRobolectricTest {
 
         // 3. Reset Settings only -> settings revert, user data remains intact
         pm.resetAll()
-        assertEquals(0, pm.decoderMode)
+        assertEquals(MediaProbeHelper.DECODER_HW, pm.decoderMode)
         assertFalse(pm.isGridView)
         assertEquals(1.0f, pm.defaultSpeed, 0.001f)
         assertEquals(PrefsManager.THEME_ADAPTIVE, pm.themeMode)
@@ -1431,11 +1431,11 @@ class ZynkUpgradeRobolectricTest {
         val prefs = PrefsManager(ctx)
         prefs.resetAll()
 
-        // Default preferences: Auto HW+HW++SW decoder, audiotrack+opensles, low-latency 50ms buffer, HDR tone-mapping ON, fuzzy sub-auto
-        assertEquals(MediaProbeHelper.DECODER_AUTO, prefs.decoderMode)
+        // Default preferences match Neo-x: HW MediaCodec decoder, audiotrack+opensles, 150ms buffer, gpu-dumb-mode=yes (HDR toggle off), fuzzy sub-auto
+        assertEquals(MediaProbeHelper.DECODER_HW, prefs.decoderMode)
         assertEquals(0, prefs.audioOutputMode)
-        assertEquals(0, prefs.audioBufferMode)
-        assertTrue(prefs.isHdrToneMappingEnabled)
+        assertEquals(2, prefs.audioBufferMode)
+        assertFalse(prefs.isHdrToneMappingEnabled)
         assertTrue(prefs.isPitchPreserveSpeed)
         assertTrue(prefs.isSubAutoLoad)
         assertEquals(2, prefs.subOutlineThickness)
@@ -1448,14 +1448,15 @@ class ZynkUpgradeRobolectricTest {
         val opts = MpvPlaybackConfig.buildOptions(ctx, prefs)
         assertEquals("gpu", opts["vo"])
         assertEquals("android", opts["gpu-context"])
+        assertEquals("opengl", opts["gpu-api"])
         assertEquals("yes", opts["opengl-es"])
-        assertEquals("no", opts["gpu-dumb-mode"])
-        assertEquals("bt.2390", opts["tone-mapping"])
-        assertEquals("no", opts["hdr-compute-peak"])
-        assertEquals("yes", opts["target-colorspace-hint"])
-        assertEquals("perceptual", opts["gamut-mapping-mode"])
-        assertEquals("auto", opts["dither-depth"])
-        assertEquals("auto", opts["fbo-format"])
+        assertEquals("yes", opts["gpu-sw"])
+        assertEquals("no", opts["gpu-debug"])
+        assertEquals("yes", opts["gpu-dumb-mode"])
+        assertEquals("no", opts["opengl-pbo"])
+        assertFalse(opts.containsKey("tone-mapping"))
+        assertFalse(opts.containsKey("gamut-mapping-mode"))
+        assertFalse(opts.containsKey("fbo-format"))
         assertEquals("no", opts["interpolation"])
         assertEquals("bilinear", opts["scale"])
         assertEquals("bilinear", opts["cscale"])
@@ -1464,7 +1465,7 @@ class ZynkUpgradeRobolectricTest {
         assertEquals("audio", opts["video-sync"])
         assertEquals("30", opts["autosync"])
         assertEquals("yes", opts["correct-pts"])
-        assertEquals("mediacodec,mediacodec-copy,no", opts["hwdec"])
+        assertEquals("mediacodec", opts["hwdec"])
         assertEquals("all", opts["hwdec-codecs"])
         assertEquals("yes", opts["hwdec-software-fallback"])
         assertEquals("0", opts["vd-lavc-threads"])
@@ -1475,17 +1476,24 @@ class ZynkUpgradeRobolectricTest {
         assertEquals("yes", opts["hr-seek-framedrop"])
         assertEquals("fast", opts["profile"])
         assertEquals("audiotrack,opensles", opts["ao"])
-        assertEquals("0.05", opts["audio-buffer"])
+        assertEquals("0.15", opts["audio-buffer"])
+        assertFalse(opts.containsKey("audio-channels"))
+        assertFalse(opts.containsKey("audio-stream-silence"))
+        assertFalse(opts.containsKey("audio-wait-open"))
         assertEquals("yes", opts["audio-pitch-correction"])
         assertEquals("200", opts["volume-max"])
         assertEquals("yes", opts["cache"])
+        assertFalse(opts.containsKey("cache-pause-initial"))
         assertEquals("yes", opts["demuxer-seekable-cache"])
         assertEquals("yes", opts["keep-open"])
         assertEquals("no", opts["save-position-on-quit"])
         assertEquals("fuzzy", opts["sub-auto"])
+        assertEquals("utf-8", opts["sub-codepage"])
         assertEquals("no", opts["blend-subtitles"])
         assertEquals("3", opts["sub-outline-size"])
         assertEquals("1", opts["sub-shadow-offset"])
+        assertEquals("no", opts["tls-verify"])
+        assertEquals("no", opts["load-scripts"])
 
         val playerSrc = listOf(
             File("src/main/java/com/nexaplay/video/PlayerActivity.java"),
@@ -1495,6 +1503,13 @@ class ZynkUpgradeRobolectricTest {
         assertTrue(playerSrc.contains("getValidMpvSurface()"))
         assertTrue(playerSrc.contains("pendingResumeOnSurfaceAttach"))
         assertTrue(playerSrc.contains("lastAttachedSurface"))
+        assertTrue(playerSrc.contains("MPV_EVENT_START_FILE"))
+        assertTrue(playerSrc.contains("holder.mpvLock"))
+        assertTrue(playerSrc.contains("setOptionString(\"force-window\", \"yes\")"))
+        assertTrue(playerSrc.contains("surfaceResumeRun"))
+        assertTrue(playerSrc.contains("if (effW <= 0 || effH <= 0) return;"))
+        assertTrue(playerSrc.indexOf("instance.setPropertyString(\"android-surface-size\"")
+                < playerSrc.indexOf("instance.setOptionString(\"force-window\", \"yes\")"))
         assertFalse(playerSrc.contains("mpvSurfaceView.getHolder().getSurface().isValid()"))
         assertTrue(playerSrc.contains("sub-outline-size"))
         assertFalse(playerSrc.contains("sub-border-size"))
@@ -1540,12 +1555,16 @@ class ZynkUpgradeRobolectricTest {
             File("src/main/java/com/nexaplay/video/MpvPlaybackConfig.java"),
             File("app/src/main/java/com/nexaplay/video/MpvPlaybackConfig.java")
         ).first { it.exists() }.readText()
-        assertTrue(mpvCfgSrc.contains("opts.put(\"audio-channels\", \"auto-safe\")"))
+        assertTrue(mpvCfgSrc.contains("opts.put(\"gpu-api\", \"opengl\")"))
+        assertTrue(mpvCfgSrc.contains("opts.put(\"tls-verify\", \"no\")"))
+        assertTrue(mpvCfgSrc.contains("opts.put(\"load-scripts\", \"no\")"))
 
         val holderSrc = listOf(
             File("src/main/java/com/nexaplay/video/NexaPlaybackEngineHolder.java"),
             File("app/src/main/java/com/nexaplay/video/NexaPlaybackEngineHolder.java")
         ).first { it.exists() }.readText()
+        assertTrue(holderSrc.contains("Utils.INSTANCE.copyAssets(appCtx)"))
+        assertTrue(holderSrc.contains("public final Object mpvLock = new Object()"))
         assertTrue(holderSrc.contains("instance.setPropertyString(\"audio-buffer\""))
         assertTrue(holderSrc.contains("pauseForNoisyAudio"))
         assertTrue(holderSrc.contains("if (instance == null || !instance.isInitialized()) return out;"))
@@ -1568,6 +1587,32 @@ class ZynkUpgradeRobolectricTest {
         assertTrue(playerSrc.contains("IS_PENDING"))
         assertTrue(playerSrc.contains("bmp.recycle()"))
         assertTrue(playerSrc.contains("prefs.isHdrToneMappingEnabled()"))
+    }
+
+    @Test
+    fun neoXEngineEnhancements_prewarmSurfaceQueuingMpvLockAndScrubTuning_verified() {
+        val appSrc = listOf(
+            File("src/main/java/com/nexaplay/video/NexaApp.java"),
+            File("app/src/main/java/com/nexaplay/video/NexaApp.java")
+        ).first { it.exists() }.readText()
+        assertTrue(appSrc.contains("NexaPlaybackEngineHolder.prewarmAssetsAsync(this)"))
+
+        assertEquals(85L, SeekCoordinator.SEEK_COOLDOWN_MS)
+        assertEquals(220L, SeekCoordinator.STALE_GUARD_MS)
+
+        val playerSrc = listOf(
+            File("src/main/java/com/nexaplay/video/PlayerActivity.java"),
+            File("app/src/main/java/com/nexaplay/video/PlayerActivity.java")
+        ).first { it.exists() }.readText()
+        assertTrue(playerSrc.contains("private static final long DRAG_SEEK_THROTTLE_MS = 85L;"))
+        assertTrue(playerSrc.contains("boolean useExact = !fastSeek;"))
+        assertFalse(playerSrc.contains("}, 600L);"))
+        assertTrue(playerSrc.contains("applyInitialLaunchOrientation(getIntent())"))
+        val seekIdx = playerSrc.indexOf("private void dispatchMpvSeek(")
+        assertTrue(seekIdx >= 0)
+        val seekSnippet = playerSrc.substring(seekIdx, minOf(playerSrc.length, seekIdx + 600))
+        assertTrue(seekSnippet.contains("synchronized (NexaPlaybackEngineHolder.get().mpvLock)"))
+        assertTrue(seekSnippet.contains("mpv.isInitialized()"))
     }
 
     private fun collectTexts(root: android.view.View?): List<String> {

@@ -159,7 +159,7 @@ public class PrefsManager {
     public int getSeekSec() { return p.getInt("seek_sec", 10); }
     public int getSwipeSeekSpanSec() { return p.getInt("swipe_span_sec", 180); }
     public int getAutoHideMs() { return p.getInt("autohide_ms", 4000); }
-    public int getDecoderMode() { return p.getInt("decoder_mode", 0); }
+    public int getDecoderMode() { return p.getInt("decoder_mode", MediaProbeHelper.DECODER_HW); }
     public void setDecoderMode(int d) { p.edit().putInt("decoder_mode", d).apply(); }
     public boolean isBgAudioDefault() { return p.getBoolean("bg_audio", false); }
     public boolean isAudioFocus() { return p.getBoolean("audio_focus", true); }
@@ -205,9 +205,9 @@ public class PrefsManager {
     public int getAudioOutputMode() { return p.getInt("audio_output_mode", 0); }
     public void setAudioOutputMode(int m) { p.edit().putInt("audio_output_mode", m).apply(); }
     // 0 = Low Latency (50 ms), 1 = Ultra-Low (30 ms), 2 = Balanced (150 ms)
-    public int getAudioBufferMode() { return p.getInt("audio_buffer_mode", 0); }
+    public int getAudioBufferMode() { return p.getInt("audio_buffer_mode", 2); }
     public void setAudioBufferMode(int m) { p.edit().putInt("audio_buffer_mode", Math.max(0, Math.min(2, m))).apply(); }
-    public boolean isHdrToneMappingEnabled() { return p.getBoolean("hdr_tone_mapping", true); }
+    public boolean isHdrToneMappingEnabled() { return p.getBoolean("hdr_tone_mapping", false); }
     public void setHdrToneMappingEnabled(boolean v) { p.edit().putBoolean("hdr_tone_mapping", v).apply(); }
     public boolean isStartupFadeEnabled() { return p.getBoolean("startup_fade_in_v2", false); }
     public void setStartupFadeEnabled(boolean v) { p.edit().putBoolean("startup_fade_in_v2", v).apply(); }

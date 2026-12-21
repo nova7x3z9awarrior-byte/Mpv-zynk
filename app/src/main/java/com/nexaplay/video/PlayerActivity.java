@@ -93,7 +93,7 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
     private static final int PIP_CMD_NEXT = 3;
     private static final int REQ_POST_NOTIF_BG = 501;
     private static final int REQ_WRITE_SCREENSHOT = 502;
-    private static final long DRAG_SEEK_THROTTLE_MS = 160L;
+    private static final long DRAG_SEEK_THROTTLE_MS = 85L;
     private static final long HW_FALLBACK_WATCHDOG_MS = 5500L;
     private static final long DEFAULT_ANTI_POP_RAMP_MS = 40L;
     private static final long PAUSE_FADE_OUT_MS = 35L;
@@ -194,8 +194,8 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
     private long lastSwitchAtMs = 0, dblTapAccumMs = 0, dblTapExpireAt = 0;
     private long lastDragSeekDispatchMs = 0L;
     private int dblTapDir = 0, playbackSeq = 0, subSpeedPercent = 100;
-    private int decoderMode = MediaProbeHelper.DECODER_AUTO;
-    private int activeDecoder = MediaProbeHelper.DECODER_AUTO;
+    private int decoderMode = MediaProbeHelper.DECODER_HW;
+    private int activeDecoder = MediaProbeHelper.DECODER_HW;
     private int activeEngineSlot = MediaProbeHelper.SLOT_MPV_HW;
     private int triedDecoderSlotsMask = 0;
     private int repeatMode = 0, ratioMode = 0, volumeBoost = 100, eqPresetIndex = 0, videoRotationDeg = 0;
@@ -345,15 +345,26 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
     private final SurfaceHolder.Callback mpvSurfaceCallback = new SurfaceHolder.Callback() {
         @Override public void surfaceCreated(@NonNull SurfaceHolder holder) {
             surfaceCreated = true;
-            surfaceWidth = mpvSurfaceView != null ? mpvSurfaceView.getWidth() : 0;
-            surfaceHeight = mpvSurfaceView != null ? mpvSurfaceView.getHeight() : 0;
-            attachMpvSurface(holder.getSurface(), surfaceWidth, surfaceHeight);
-            if (pendingPlayStartRun != null && surfaceWidth > 0 && surfaceHeight > 0) {
-                pendingPlayStartRun.run();
+            android.graphics.Rect frame = holder.getSurfaceFrame();
+            int fw = frame != null ? frame.width() : 0;
+            int fh = frame != null ? frame.height() : 0;
+            if (fw <= 0 || fh <= 0) {
+                fw = mpvSurfaceView != null ? mpvSurfaceView.getWidth() : 0;
+                fh = mpvSurfaceView != null ? mpvSurfaceView.getHeight() : 0;
+            }
+            surfaceWidth = fw;
+            surfaceHeight = fh;
+            if (fw > 0 && fh > 0) {
+                attachMpvSurface(holder.getSurface(), fw, fh);
+                if (pendingPlayStartRun != null) {
+                    pendingPlayStartRun.run();
+                }
             }
         }
 
         @Override public void surfaceChanged(@NonNull SurfaceHolder holder, int format, int width, int height) {
+            int prevW = surfaceWidth;
+            int prevH = surfaceHeight;
             surfaceWidth = width;
             surfaceHeight = height;
             if (mpv != null && mpv.isInitialized() && surfaceCreated && width > 0 && height > 0) {
@@ -361,10 +372,21 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
                 NexaPlaybackEngineHolder eng = NexaPlaybackEngineHolder.get();
                 if (!eng.surfaceAttached || lastAttachedSurface != s || "null".equals(eng.lastAppliedVo)) {
                     attachMpvSurface(s, width, height);
-                } else {
-                    try { mpv.setPropertyString("android-surface-size", width + "x" + height); } catch (Throwable ignored) {}
+                    applyMpvRatioAndTransform();
+                } else if ((width != prevW || height != prevH) && mpvSurfaceView != null) {
+                    final int w = width;
+                    final int h = height;
+                    final MPV targetMpv = mpv;
+                    mpvSurfaceView.post(() -> {
+                        if (isFinishing() || isDestroyed() || targetMpv != mpv || !eng.surfaceAttached) return;
+                        synchronized (eng.mpvLock) {
+                            if (targetMpv == mpv && eng.surfaceAttached && targetMpv.isInitialized()) {
+                                try { targetMpv.setPropertyString("android-surface-size", w + "x" + h); } catch (Throwable ignored) {}
+                            }
+                        }
+                        applyMpvRatioAndTransform();
+                    });
                 }
-                applyMpvRatioAndTransform();
             }
             if (pendingPlayStartRun != null && width > 0 && height > 0) {
                 pendingPlayStartRun.run();
@@ -386,8 +408,11 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
 
         @Override public void event(int eventId, @Nullable MPVNode data) {
             runOnUiThread(() -> {
-                if (isFinishing() || isDestroyed() || mpv == null) return;
-                if (eventId == MPV.mpvEvent.MPV_EVENT_FILE_LOADED) {
+                if (isFinishing() || isDestroyed() || mpv == null || !mpv.isInitialized()) return;
+                if (eventId == MPV.mpvEvent.MPV_EVENT_START_FILE) {
+                    // Close superseded PFDs only after mpv starts reading the replacement file (exact Neo-x pattern)
+                    drainPendingClosePfds();
+                } else if (eventId == MPV.mpvEvent.MPV_EVENT_FILE_LOADED) {
                     handleMpvFileLoaded();
                 } else if (eventId == MPV.mpvEvent.MPV_EVENT_PLAYBACK_RESTART) {
                     handleMpvPlaybackRestart();
@@ -435,7 +460,7 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
 
         @Override public void eventProperty(@NonNull String property, long value) {
             runOnUiThread(() -> {
-                if (isFinishing() || isDestroyed() || mpv == null) return;
+                if (isFinishing() || isDestroyed() || mpv == null || !mpv.isInitialized()) return;
                 if ("video-params/w".equals(property)) {
                     if (value > 0) {
                         videoWidth = (int) value;
@@ -460,7 +485,7 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
                 NexaPlaybackEngineHolder.get().lastPosMs = ms;
             }
             runOnUiThread(() -> {
-                if (isFinishing() || isDestroyed() || mpv == null) return;
+                if (isFinishing() || isDestroyed() || mpv == null || !mpv.isInitialized()) return;
                 if ("duration".equals(property)) {
                     if (ms > 0L && ms != totalLen) {
                         totalLen = ms;
@@ -483,7 +508,7 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
 
         @Override public void eventProperty(@NonNull String property, boolean value) {
             runOnUiThread(() -> {
-                if (isFinishing() || isDestroyed() || mpv == null) return;
+                if (isFinishing() || isDestroyed() || mpv == null || !mpv.isInitialized()) return;
                 if ("pause".equals(property)) {
                     if (pendingPausedFrameRefresh) return;
                     isPausedByUser = value;
@@ -503,7 +528,7 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
 
         @Override public void eventProperty(@NonNull String property, @NonNull String value) {
             runOnUiThread(() -> {
-                if (isFinishing() || isDestroyed() || mpv == null) return;
+                if (isFinishing() || isDestroyed() || mpv == null || !mpv.isInitialized()) return;
                 if ("hwdec-current".equals(property)) {
                     NexaPlaybackEngineHolder.get().hwdecCurrent = value;
                     int fileOverride = (activeKeyPath != null && prefs != null) ? prefs.getFileDecoderMode(activeKeyPath) : -1;
@@ -559,6 +584,13 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
         }
     };
 
+    private final Runnable surfaceResumeRun = () -> {
+        if (isFinishing() || isDestroyed() || mpv == null || !mpv.isInitialized()) return;
+        NexaPlaybackEngineHolder holder = NexaPlaybackEngineHolder.get();
+        if (!holder.surfaceAttached || "null".equals(holder.lastAppliedVo) || !holder.activityInForeground) return;
+        if (isEnded || isPausedByUser) return;
+        resumePlayback();
+    };
     private final Runnable hideUnlockRun = () -> {
         if (!isFinishing() && !isDestroyed() && btnUnlock != null && isLocked) {
             btnUnlock.setVisibility(View.GONE);
@@ -884,11 +916,15 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
             lastAppliedSubSpeedPercent = 100;
         }
         if (mpv != null && !mpvObserverAttached) {
-            try {
-                mpv.addObserver(mpvEventObserver);
-                mpv.addLogObserver(mpvLogObserver);
-                mpvObserverAttached = true;
-            } catch (Throwable ignored) {}
+            synchronized (holder.mpvLock) {
+                if (mpv != null && mpv.isInitialized() && !mpvObserverAttached) {
+                    try {
+                        mpv.addObserver(mpvEventObserver);
+                        mpv.addLogObserver(mpvLogObserver);
+                        mpvObserverAttached = true;
+                    } catch (Throwable ignored) {}
+                }
+            }
         }
         Surface validSurface = getValidMpvSurface();
         if (mpv != null && mpv.isInitialized() && surfaceCreated && validSurface != null
@@ -908,75 +944,93 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
     }
 
     private void detachMpvObservers() {
-        if (mpv != null && mpvObserverAttached) {
-            try { mpv.removeObserver(mpvEventObserver); } catch (Throwable ignored) {}
-            try { mpv.removeLogObserver(mpvLogObserver); } catch (Throwable ignored) {}
+        synchronized (NexaPlaybackEngineHolder.get().mpvLock) {
+            if (mpv != null && mpvObserverAttached) {
+                try { mpv.removeObserver(mpvEventObserver); } catch (Throwable ignored) {}
+                try { mpv.removeLogObserver(mpvLogObserver); } catch (Throwable ignored) {}
+            }
+            mpvObserverAttached = false;
         }
-        mpvObserverAttached = false;
     }
 
     private void attachMpvSurface(@Nullable Surface surface, int width, int height) {
-        if (mpv == null || !mpv.isInitialized() || surface == null || !surface.isValid()) return;
+        MPV instance = mpv;
+        if (instance == null || surface == null || !surface.isValid()) return;
         NexaPlaybackEngineHolder holder = NexaPlaybackEngineHolder.get();
         int effW = width > 0 ? width : (mpvSurfaceView != null ? mpvSurfaceView.getWidth() : 0);
         int effH = height > 0 ? height : (mpvSurfaceView != null ? mpvSurfaceView.getHeight() : 0);
+        // Wait for non-zero dimensions from surfaceCreated/surfaceChanged before attaching EGL surface
+        if (effW <= 0 || effH <= 0) return;
         boolean needAttach = !holder.surfaceAttached || lastAttachedSurface != surface;
-        boolean wasLiveVideoRunning = needAttach && hasStartedPlayback && !isCurrentMediaAudioOnly()
-                && !isPausedByUser && !isEnded && holder.isPlaybackRunning();
-        try {
-            if (needAttach) {
-                // Pause briefly while swapping MediaCodec / OpenGL ES surface to prevent native resume crash
-                if (wasLiveVideoRunning) {
-                    try { mpv.setPropertyBoolean("pause", true); } catch (Throwable ignored) {}
+        boolean shouldResumeAfterAttach = needAttach && pendingResumeOnSurfaceAttach
+                && !isPausedByUser && !isEnded && holder.activityInForeground;
+        synchronized (holder.mpvLock) {
+            if (instance != mpv || !instance.isInitialized()) return;
+            try {
+                if (needAttach) {
+                    // Exact Neo-x (KinoXMpvView.kt) attach order: attachSurface -> android-surface-size -> force-window -> vo
+                    instance.attachSurface(surface);
+                    lastAttachedSurface = surface;
+                    holder.surfaceAttached = true;
+                    instance.setPropertyString("android-surface-size", effW + "x" + effH);
+                    instance.setOptionString("force-window", "yes");
+                } else {
+                    instance.setPropertyString("android-surface-size", effW + "x" + effH);
                 }
-                mpv.attachSurface(surface);
-                lastAttachedSurface = surface;
-                holder.surfaceAttached = true;
-                mpv.setPropertyString("force-window", "yes");
-            }
-            if (effW > 0 && effH > 0) {
-                mpv.setPropertyString("android-surface-size", effW + "x" + effH);
-                setMpvVo(videoDisplayEnabled);
-                applyMpvRatioAndTransform();
-                if ((pendingResumeOnSurfaceAttach || wasLiveVideoRunning) && !isEnded && holder.activityInForeground) {
-                    pendingResumeOnSurfaceAttach = false;
-                    handler.post(() -> {
-                        if (isFinishing() || isDestroyed() || mpv == null || !mpv.isInitialized()) return;
-                        if (!holder.surfaceAttached || isEnded || isPausedByUser) return;
-                        resumePlayback();
-                    });
+                if (videoDisplayEnabled) {
+                    instance.setPropertyString("vo", "gpu");
+                    holder.lastAppliedVo = "gpu";
+                } else {
+                    instance.setPropertyString("vo", "null");
+                    holder.lastAppliedVo = "null";
                 }
-            }
-        } catch (Throwable ignored) {}
+            } catch (Throwable ignored) {}
+        }
+        applyMpvRatioAndTransform();
+        if (shouldResumeAfterAttach) {
+            pendingResumeOnSurfaceAttach = false;
+            handler.removeCallbacks(surfaceResumeRun);
+            handler.post(surfaceResumeRun);
+        }
     }
 
     private void setMpvVo(boolean enabled) {
-        if (mpv == null || !mpv.isInitialized()) return;
+        MPV instance = mpv;
+        if (instance == null) return;
         NexaPlaybackEngineHolder holder = NexaPlaybackEngineHolder.get();
         String wantVo = (enabled && holder.surfaceAttached) ? "gpu" : "null";
         if (wantVo.equals(holder.lastAppliedVo)) return;
-        try {
-            mpv.setPropertyString("vo", wantVo);
-            holder.lastAppliedVo = wantVo;
-        } catch (Throwable ignored) {}
+        synchronized (holder.mpvLock) {
+            if (instance != mpv || !instance.isInitialized()) return;
+            try {
+                instance.setPropertyString("vo", wantVo);
+                holder.lastAppliedVo = wantVo;
+            } catch (Throwable ignored) {}
+        }
     }
 
     private void detachMpvSurface() {
+        handler.removeCallbacks(surfaceResumeRun);
         NexaPlaybackEngineHolder holder = NexaPlaybackEngineHolder.get();
-        if (mpv != null && mpv.isInitialized() && holder.surfaceAttached) {
-            try {
-                // When leaving to background without BG audio, pause first so MediaCodec stops before surface vanishes
-                if (!isBgPlay && !isPausedByUser) {
-                    try { mpv.setPropertyBoolean("pause", true); } catch (Throwable ignored) {}
-                }
-                mpv.setPropertyString("vo", "null");
-                mpv.setPropertyString("force-window", "no");
-                mpv.detachSurface();
-            } catch (Throwable ignored) {}
+        MPV instance = mpv;
+        synchronized (holder.mpvLock) {
+            if (instance != null && instance.isInitialized() && holder.surfaceAttached) {
+                try {
+                    if (!isBgPlay && !isPausedByUser) {
+                        try { instance.setPropertyBoolean("pause", true); } catch (Throwable ignored) {}
+                    }
+                    // Exact Neo-x detach order: vo=null -> force-window=no -> detachSurface
+                    instance.setPropertyString("vo", "null");
+                    instance.setPropertyString("force-window", "no");
+                    instance.detachSurface();
+                } catch (Throwable ignored) {}
+            }
+            holder.lastAppliedVo = "null";
+            holder.surfaceAttached = false;
+            holder.vidDisabledForDetach = false;
+            holder.savedVidBeforeDetach = null;
+            lastAttachedSurface = null;
         }
-        holder.lastAppliedVo = "null";
-        holder.surfaceAttached = false;
-        lastAttachedSurface = null;
     }
 
     // --- LIBMPV EVENTS ---
@@ -1002,10 +1056,15 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
         NexaPlaybackEngineHolder.get().applyAudioFilter(prefs);
 
         loadingMediaInFlight = false;
+        NexaPlaybackEngineHolder holder = NexaPlaybackEngineHolder.get();
         if (pendingExternalAudioPath != null && !pendingExternalAudioPath.isEmpty()) {
-            try {
-                mpv.command(new String[]{"audio-add", pendingExternalAudioPath, "select"});
-            } catch (Throwable ignored) {}
+            synchronized (holder.mpvLock) {
+                if (mpv != null && mpv.isInitialized()) {
+                    try {
+                        mpv.command(new String[]{"audio-add", pendingExternalAudioPath, "select"});
+                    } catch (Throwable ignored) {}
+                }
+            }
             pendingExternalAudioPath = null;
         }
 
@@ -1016,24 +1075,36 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
             pendingExternalSubName = null;
             activateExternalSubtitleInMpv(sf, sn);
         } else if (activeMpvSubId >= 0 && (activeSubIsBitmap || activeSubIsMpvExternal)) {
-            try {
-                mpv.setPropertyInt("sid", activeMpvSubId);
-                setMpvSubVisibility(true);
-                syncMpvNativeSubtitleStyle();
-            } catch (Throwable ignored) {}
+            synchronized (holder.mpvLock) {
+                if (mpv != null && mpv.isInitialized()) {
+                    try {
+                        mpv.setPropertyInt("sid", activeMpvSubId);
+                        setMpvSubVisibility(true);
+                        syncMpvNativeSubtitleStyle();
+                    } catch (Throwable ignored) {}
+                }
+            }
         }
 
         applyMpvPreferredLanguages();
 
+        // Exact Neo-x: clear start property after file load and only seek if actual position differs by > 2.0s
+        synchronized (holder.mpvLock) {
+            if (mpv != null && mpv.isInitialized()) {
+                try { mpv.setPropertyString("start", "none"); } catch (Throwable ignored) {}
+            }
+        }
         if (!pendingResumeApplied && pendingResumeMs > 0L && (totalLen <= 0L || pendingResumeMs < totalLen - 1000L)) {
             pendingResumeApplied = true;
             resumeSeekPending = false;
-            // Trust loadfile start= when already passed to avoid a double-seek that freezes video + audio
-            if (!startArgPassedInLoadfile && pendingResumeMs >= 2000L) {
-                long cur = queryMpvPositionMs();
-                if (Math.abs(cur - pendingResumeMs) > 2000L) {
-                    dispatchMpvSeek(pendingResumeMs, false);
+            Double actualPosSec = null;
+            synchronized (holder.mpvLock) {
+                if (mpv != null && mpv.isInitialized()) {
+                    try { actualPosSec = mpv.getPropertyDouble("time-pos"); } catch (Throwable ignored) {}
                 }
+            }
+            if (pendingResumeMs >= 500L && (actualPosSec == null || Math.abs(actualPosSec * 1000.0 - pendingResumeMs) > 2000.0)) {
+                dispatchMpvSeek(pendingResumeMs, false);
             }
         } else {
             pendingResumeApplied = true;
@@ -1041,17 +1112,25 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
         }
 
         if (pendingPausedFrameRefresh) {
-            try { mpv.setPropertyBoolean("pause", true); } catch (Throwable ignored) {}
+            synchronized (holder.mpvLock) {
+                if (mpv != null && mpv.isInitialized()) {
+                    try { mpv.setPropertyBoolean("pause", true); } catch (Throwable ignored) {}
+                }
+            }
             isPausedByUser = true;
             pendingPausedFrameRefresh = false;
             if (btnPlayPause != null) btnPlayPause.setImageResource(R.drawable.ic_play);
             updateMediaSessionState(PlaybackState.STATE_PAUSED);
         } else if (!isPausedByUser && !pendingResumeOnSurfaceAttach) {
-            try {
-                if (Boolean.TRUE.equals(mpv.getPropertyBoolean("pause"))) {
-                    mpv.setPropertyBoolean("pause", false);
+            synchronized (holder.mpvLock) {
+                if (mpv != null && mpv.isInitialized()) {
+                    try {
+                        if (Boolean.TRUE.equals(mpv.getPropertyBoolean("pause"))) {
+                            mpv.setPropertyBoolean("pause", false);
+                        }
+                    } catch (Throwable ignored) {}
                 }
-            } catch (Throwable ignored) {}
+            }
             triggerStartupAudioRampIfNeeded();
         }
 
@@ -1065,7 +1144,11 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
         handler.removeCallbacks(hwFallbackWatchdogRun);
         if (pendingPausedFrameRefresh && mpv != null) {
             pendingPausedFrameRefresh = false;
-            try { mpv.setPropertyBoolean("pause", true); } catch (Throwable ignored) {}
+            synchronized (NexaPlaybackEngineHolder.get().mpvLock) {
+                if (mpv != null && mpv.isInitialized()) {
+                    try { mpv.setPropertyBoolean("pause", true); } catch (Throwable ignored) {}
+                }
+            }
             isPausedByUser = true;
             if (btnPlayPause != null) btnPlayPause.setImageResource(R.drawable.ic_play);
             updateMediaSessionState(PlaybackState.STATE_PAUSED);
@@ -1078,16 +1161,19 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
 
     private void handleMpvVideoReconfig() {
         if (mpv == null) return;
-        try {
-            Integer w = mpv.getPropertyInt("video-params/w");
-            Integer h = mpv.getPropertyInt("video-params/h");
-            Double par = mpv.getPropertyDouble("video-params/par");
-            if (w != null && w > 0) videoWidth = w;
-            if (h != null && h > 0) videoHeight = h;
-            if (par != null && !par.isNaN() && par > 0.05 && par < 20.0) {
-                pixelRatio = par.floatValue();
-            }
-        } catch (Throwable ignored) {}
+        synchronized (NexaPlaybackEngineHolder.get().mpvLock) {
+            if (mpv == null || !mpv.isInitialized()) return;
+            try {
+                Integer w = mpv.getPropertyInt("video-params/w");
+                Integer h = mpv.getPropertyInt("video-params/h");
+                Double par = mpv.getPropertyDouble("video-params/par");
+                if (w != null && w > 0) videoWidth = w;
+                if (h != null && h > 0) videoHeight = h;
+                if (par != null && !par.isNaN() && par > 0.05 && par < 20.0) {
+                    pixelRatio = par.floatValue();
+                }
+            } catch (Throwable ignored) {}
+        }
         onVideoDimensionsReady();
     }
 
@@ -1105,7 +1191,11 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
     private void syncActiveDecoderFromMpv() {
         if (mpv == null) return;
         try {
-            String liveHw = mpv.getPropertyString("hwdec-current");
+            String liveHw;
+            synchronized (NexaPlaybackEngineHolder.get().mpvLock) {
+                if (mpv == null || !mpv.isInitialized()) return;
+                liveHw = mpv.getPropertyString("hwdec-current");
+            }
             if (liveHw == null) return;
             NexaPlaybackEngineHolder.get().hwdecCurrent = liveHw;
             int fileOverride = (activeKeyPath != null && prefs != null) ? prefs.getFileDecoderMode(activeKeyPath) : -1;
@@ -1160,10 +1250,12 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
         cancelVolumeRamp();
         float clamped = (float) Math.max(0.0, Math.min(200.0, vol));
         currentAppliedVolume = clamped;
-        if (mpv == null) return;
-        try {
-            mpv.setPropertyDouble("volume", clamped);
-        } catch (Throwable ignored) {}
+        synchronized (NexaPlaybackEngineHolder.get().mpvLock) {
+            if (mpv == null || !mpv.isInitialized()) return;
+            try {
+                mpv.setPropertyDouble("volume", clamped);
+            } catch (Throwable ignored) {}
+        }
     }
 
     private long resolveAntiPopRampMs(long fallbackMs) {
@@ -1199,7 +1291,11 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
             return;
         }
         currentAppliedVolume = safeFrom;
-        try { mpv.setPropertyDouble("volume", safeFrom); } catch (Throwable ignored) {}
+        synchronized (NexaPlaybackEngineHolder.get().mpvLock) {
+            if (mpv != null && mpv.isInitialized()) {
+                try { mpv.setPropertyDouble("volume", safeFrom); } catch (Throwable ignored) {}
+            }
+        }
         volumeRampAnimator = ValueAnimator.ofFloat(safeFrom, safeTo);
         volumeRampAnimator.setDuration(durationMs);
         // Gentle ease-in avoids the sharp initial step that causes clicks on startup/resume
@@ -1211,7 +1307,11 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
             }
             float val = (float) anim.getAnimatedValue();
             currentAppliedVolume = val;
-            try { mpv.setPropertyDouble("volume", val); } catch (Throwable ignored) {}
+            synchronized (NexaPlaybackEngineHolder.get().mpvLock) {
+                if (mpv != null && mpv.isInitialized()) {
+                    try { mpv.setPropertyDouble("volume", val); } catch (Throwable ignored) {}
+                }
+            }
         });
         volumeRampAnimator.start();
     }
@@ -1231,7 +1331,11 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
             if (!pauseFadePending || mpv == null) return;
             float val = (float) anim.getAnimatedValue();
             currentAppliedVolume = val;
-            try { mpv.setPropertyDouble("volume", val); } catch (Throwable ignored) {}
+            synchronized (NexaPlaybackEngineHolder.get().mpvLock) {
+                if (mpv != null && mpv.isInitialized()) {
+                    try { mpv.setPropertyDouble("volume", val); } catch (Throwable ignored) {}
+                }
+            }
         });
         volumeRampAnimator.addListener(new android.animation.AnimatorListenerAdapter() {
             private boolean cancelled = false;
@@ -1249,12 +1353,14 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
     }
 
     private void applySwPerformanceTuning(boolean isSw) {
-        if (mpv == null) return;
-        try {
-            mpv.setPropertyString("vd-lavc-skiploopfilter", "nonref");
-            mpv.setPropertyString("vd-lavc-framedrop", "nonref");
-            mpv.setPropertyString("framedrop", "vo");
-        } catch (Throwable ignored) {}
+        synchronized (NexaPlaybackEngineHolder.get().mpvLock) {
+            if (mpv == null || !mpv.isInitialized()) return;
+            try {
+                mpv.setPropertyString("vd-lavc-skiploopfilter", "nonref");
+                mpv.setPropertyString("vd-lavc-framedrop", "nonref");
+                mpv.setPropertyString("framedrop", "vo");
+            } catch (Throwable ignored) {}
+        }
     }
 
     // --- MEDIA SESSION & RECEIVERS ---
@@ -1551,11 +1657,15 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
 
         mpv = h.mpv;
         if (!mpvObserverAttached) {
-            try {
-                mpv.addObserver(mpvEventObserver);
-                mpv.addLogObserver(mpvLogObserver);
-                mpvObserverAttached = true;
-            } catch (Throwable ignored) {}
+            synchronized (h.mpvLock) {
+                if (mpv != null && mpv.isInitialized() && !mpvObserverAttached) {
+                    try {
+                        mpv.addObserver(mpvEventObserver);
+                        mpv.addLogObserver(mpvLogObserver);
+                        mpvObserverAttached = true;
+                    } catch (Throwable ignored) {}
+                }
+            }
         }
         mediaSession = h.mediaSession;
         focusListener = h.focusListener;
@@ -1727,12 +1837,15 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
         isPausedByUser = true;
         pendingResumeOnSurfaceAttach = false;
         pendingPausedFrameRefresh = false;
+        handler.removeCallbacks(surfaceResumeRun);
         handler.removeCallbacks(hideRun);
         if (btnPlayPause != null) btnPlayPause.setImageResource(R.drawable.ic_play);
         updateMediaSessionState(PlaybackState.STATE_PAUSED);
         final Runnable doPause = () -> {
-            if (mpv != null && mpv.isInitialized() && isPausedByUser) {
-                try { mpv.setPropertyBoolean("pause", true); } catch (Throwable ignored) {}
+            synchronized (NexaPlaybackEngineHolder.get().mpvLock) {
+                if (mpv != null && mpv.isInitialized() && isPausedByUser) {
+                    try { mpv.setPropertyBoolean("pause", true); } catch (Throwable ignored) {}
+                }
             }
             if (!pausedByTransientFocus) {
                 abandonManualAudioFocus();
@@ -1751,22 +1864,41 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
     }
 
     private void resumePlayback() {
+        handler.removeCallbacks(surfaceResumeRun);
+        boolean useFade = prefs != null && prefs.isStartupFadeEnabled();
         if (isEnded) {
             isEnded = false;
             mpvMediaEndedSent = false;
-            if (mpv != null) {
+            if (mpv != null && mpv.isInitialized()) {
                 syncAudioFocusPolicy(true);
                 dispatchMpvSeek(0L, true);
                 isPausedByUser = false;
                 if (isMuted) {
                     applyVolumeImmediate(0.0);
-                    try { mpv.setPropertyBoolean("pause", false); } catch (Throwable ignored) {}
+                    synchronized (NexaPlaybackEngineHolder.get().mpvLock) {
+                        if (mpv != null && mpv.isInitialized()) {
+                            try { mpv.setPropertyBoolean("pause", false); } catch (Throwable ignored) {}
+                        }
+                    }
                 } else {
                     audioMutedForStartupRamp = false;
                     startupRampTriggered = true;
-                    applyVolumeImmediate(0.0);
-                    try { mpv.setPropertyBoolean("pause", false); } catch (Throwable ignored) {}
-                    rampVolumeTo(0f, volumeBoost, Math.min(resolveAntiPopRampMs(DEFAULT_ANTI_POP_RAMP_MS), DEFAULT_ANTI_POP_RAMP_MS));
+                    if (useFade) {
+                        applyVolumeImmediate(0.0);
+                        synchronized (NexaPlaybackEngineHolder.get().mpvLock) {
+                            if (mpv != null && mpv.isInitialized()) {
+                                try { mpv.setPropertyBoolean("pause", false); } catch (Throwable ignored) {}
+                            }
+                        }
+                        rampVolumeTo(0f, volumeBoost, Math.min(resolveAntiPopRampMs(DEFAULT_ANTI_POP_RAMP_MS), DEFAULT_ANTI_POP_RAMP_MS));
+                    } else {
+                        applyVolumeImmediate(volumeBoost);
+                        synchronized (NexaPlaybackEngineHolder.get().mpvLock) {
+                            if (mpv != null && mpv.isInitialized()) {
+                                try { mpv.setPropertyBoolean("pause", false); } catch (Throwable ignored) {}
+                            }
+                        }
+                    }
                 }
                 if (btnPlayPause != null) btnPlayPause.setImageResource(R.drawable.ic_pause);
                 updateMediaSessionState(PlaybackState.STATE_PLAYING);
@@ -1785,19 +1917,49 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
             // Keep af graph untouched on resume to avoid audible buffer discontinuities
             if (isMuted || isDraggingSeek || isSwipeSeeking) {
                 applyVolumeImmediate(0.0);
-                try { mpv.setPropertyBoolean("pause", false); } catch (Throwable ignored) {}
+                synchronized (NexaPlaybackEngineHolder.get().mpvLock) {
+                    if (mpv != null && mpv.isInitialized()) {
+                        try { mpv.setPropertyBoolean("pause", false); } catch (Throwable ignored) {}
+                    }
+                }
             } else if (pauseFadePending) {
                 audioMutedForStartupRamp = false;
                 startupRampTriggered = true;
                 cancelVolumeRamp();
-                try { mpv.setPropertyBoolean("pause", false); } catch (Throwable ignored) {}
-                rampVolumeTo(currentAppliedVolume, volumeBoost, SEEK_RESUME_FADE_MS);
+                if (useFade) {
+                    synchronized (NexaPlaybackEngineHolder.get().mpvLock) {
+                        if (mpv != null && mpv.isInitialized()) {
+                            try { mpv.setPropertyBoolean("pause", false); } catch (Throwable ignored) {}
+                        }
+                    }
+                    rampVolumeTo(currentAppliedVolume, volumeBoost, SEEK_RESUME_FADE_MS);
+                } else {
+                    applyVolumeImmediate(volumeBoost);
+                    synchronized (NexaPlaybackEngineHolder.get().mpvLock) {
+                        if (mpv != null && mpv.isInitialized()) {
+                            try { mpv.setPropertyBoolean("pause", false); } catch (Throwable ignored) {}
+                        }
+                    }
+                }
             } else {
                 audioMutedForStartupRamp = false;
                 startupRampTriggered = true;
-                applyVolumeImmediate(0.0);
-                try { mpv.setPropertyBoolean("pause", false); } catch (Throwable ignored) {}
-                rampVolumeTo(0f, volumeBoost, Math.min(resolveAntiPopRampMs(DEFAULT_ANTI_POP_RAMP_MS), DEFAULT_ANTI_POP_RAMP_MS));
+                if (useFade) {
+                    applyVolumeImmediate(0.0);
+                    synchronized (NexaPlaybackEngineHolder.get().mpvLock) {
+                        if (mpv != null && mpv.isInitialized()) {
+                            try { mpv.setPropertyBoolean("pause", false); } catch (Throwable ignored) {}
+                        }
+                    }
+                    rampVolumeTo(0f, volumeBoost, Math.min(resolveAntiPopRampMs(DEFAULT_ANTI_POP_RAMP_MS), DEFAULT_ANTI_POP_RAMP_MS));
+                } else {
+                    applyVolumeImmediate(volumeBoost);
+                    synchronized (NexaPlaybackEngineHolder.get().mpvLock) {
+                        if (mpv != null && mpv.isInitialized()) {
+                            try { mpv.setPropertyBoolean("pause", false); } catch (Throwable ignored) {}
+                        }
+                    }
+                }
             }
         }
         if (btnPlayPause != null) btnPlayPause.setImageResource(R.drawable.ic_pause);
@@ -2415,9 +2577,11 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
         lastKnownPosMs = 0L;
         if (subtitleOverlay != null) subtitleOverlay.setSubtitleText("");
 
-        if (mpv != null) {
-            applyVolumeImmediate(0.0);
-            try { mpv.command(new String[]{"stop"}); } catch (Throwable ignored) {}
+        synchronized (NexaPlaybackEngineHolder.get().mpvLock) {
+            if (mpv != null && mpv.isInitialized()) {
+                // Pause quietly; avoid a redundant stop before loadfile replace when launching immediately
+                try { mpv.setPropertyBoolean("pause", true); } catch (Throwable ignored) {}
+            }
         }
 
         videoRotationDeg = 0;
@@ -2526,7 +2690,7 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
                             }
                         });
                     });
-                }, 750L);
+                }, 1500L);
             } else {
                 playerBgExec.execute(() -> {
                     MediaProbeHelper.ProbeInfo probe = MediaProbeHelper.probeMedia(this, item.path);
@@ -2834,10 +2998,11 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
             updateSeekUi(pendingResumeMs, Math.max(totalLen, itemDuration));
         }
 
-        // Zero-pop: keep volume at 0 until playback restarts, then smoothly ramp up
-        audioMutedForStartupRamp = !isPausedByUser && !pendingPausedFrameRefresh && !isMuted;
-        startupRampTriggered = false;
-        applyVolumeImmediate(0.0);
+        // Only run the startup mute/ramp animation when anti-pop fade-in is enabled; otherwise restore volume directly
+        boolean useStartupFade = prefs != null && prefs.isStartupFadeEnabled();
+        audioMutedForStartupRamp = useStartupFade && !isPausedByUser && !pendingPausedFrameRefresh && !isMuted;
+        startupRampTriggered = !useStartupFade;
+        applyVolumeImmediate((audioMutedForStartupRamp || isMuted || isPausedByUser) ? 0.0 : volumeBoost);
 
         NexaPlaybackEngineHolder holder = NexaPlaybackEngineHolder.get();
         ParcelFileDescriptor oldVaultPfd = holder.activeVaultPfd;
@@ -2895,30 +3060,32 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
                 }
             }
 
-            // Apply decoder, audio, and subtitle options before loadfile
-            String wantHwdec = MediaProbeHelper.mpvHwdecValue(resolvedDecoder);
-            if (!wantHwdec.equals(lastAppliedHwdec)) {
-                instance.setPropertyString("hwdec", wantHwdec);
-                lastAppliedHwdec = wantHwdec;
-            }
-            int aoMode = prefs.getAudioOutputMode();
-            if (aoMode != lastAppliedAoMode) {
-                instance.setPropertyString("ao", NexaPlaybackEngineHolder.mpvAudioOutputValue(aoMode));
-                lastAppliedAoMode = aoMode;
-            }
-            String wantCodepage = prefs.getSubEncoding();
-            if (!wantCodepage.equals(lastAppliedSubCodepage)) {
-                instance.setPropertyString("sub-codepage", wantCodepage);
-                lastAppliedSubCodepage = wantCodepage;
-            }
-            boolean pitchNeeded = prefs.isPitchPreserveSpeed();
-            if (lastAppliedPitchCorrection == null || lastAppliedPitchCorrection != pitchNeeded) {
-                instance.setPropertyBoolean("audio-pitch-correction", pitchNeeded);
-                lastAppliedPitchCorrection = pitchNeeded;
-            }
-            if (Double.isNaN(lastAppliedSpeed) || Math.abs(lastAppliedSpeed - currentSpeed) > 0.001) {
-                instance.setPropertyDouble("speed", currentSpeed);
-                lastAppliedSpeed = currentSpeed;
+            // Apply decoder, audio, and subtitle options before loadfile under mpvLock
+            synchronized (holder.mpvLock) {
+                String wantHwdec = MediaProbeHelper.mpvHwdecValue(resolvedDecoder);
+                if (!wantHwdec.equals(lastAppliedHwdec)) {
+                    instance.setPropertyString("hwdec", wantHwdec);
+                    lastAppliedHwdec = wantHwdec;
+                }
+                int aoMode = prefs.getAudioOutputMode();
+                if (aoMode != lastAppliedAoMode) {
+                    instance.setPropertyString("ao", NexaPlaybackEngineHolder.mpvAudioOutputValue(aoMode));
+                    lastAppliedAoMode = aoMode;
+                }
+                String wantCodepage = MpvPlaybackConfig.normalizeSubCodepage(prefs.getSubEncoding());
+                if (!wantCodepage.equals(lastAppliedSubCodepage)) {
+                    instance.setPropertyString("sub-codepage", wantCodepage);
+                    lastAppliedSubCodepage = wantCodepage;
+                }
+                boolean pitchNeeded = prefs.isPitchPreserveSpeed();
+                if (lastAppliedPitchCorrection == null || lastAppliedPitchCorrection != pitchNeeded) {
+                    instance.setPropertyBoolean("audio-pitch-correction", pitchNeeded);
+                    lastAppliedPitchCorrection = pitchNeeded;
+                }
+                if (Double.isNaN(lastAppliedSpeed) || Math.abs(lastAppliedSpeed - currentSpeed) > 0.001) {
+                    instance.setPropertyDouble("speed", currentSpeed);
+                    lastAppliedSpeed = currentSpeed;
+                }
             }
             holder.applyRuntimeHdrAndAudioOptions(prefs);
             setMpvVo(videoDisplayEnabled);
@@ -2929,7 +3096,7 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
             holder.applyAudioFilter(prefs);
 
             final String finalTarget = loadTarget;
-            final long startMs = (resumeSeekPending && pendingResumeMs >= 2000L) ? pendingResumeMs : 0L;
+            final long startMs = (resumeSeekPending && pendingResumeMs > 500L) ? pendingResumeMs : 0L;
             final ParcelFileDescriptor toCloseVault = (oldVaultPfd != holder.activeVaultPfd) ? oldVaultPfd : null;
             final ParcelFileDescriptor toCloseContent = (oldContentPfd != holder.activeContentPfd) ? oldContentPfd : null;
             if (toCloseVault != null) pendingClosePfds.add(toCloseVault);
@@ -2942,7 +3109,8 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
                     return;
                 }
                 pendingPlayStartRun = null;
-                boolean needSurfaceFirst = !isCurrentMediaAudioOnly() && videoDisplayEnabled && !holder.surfaceAttached;
+                boolean needSurfaceFirst = !isCurrentMediaAudioOnly() && videoDisplayEnabled
+                        && (!holder.surfaceAttached || "null".equals(holder.lastAppliedVo));
                 boolean startPaused = (isPausedByUser && !pendingPausedFrameRefresh) || needSurfaceFirst;
                 if (needSurfaceFirst && !isPausedByUser && !pendingPausedFrameRefresh) {
                     pendingResumeOnSurfaceAttach = true;
@@ -2951,26 +3119,21 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
                     syncAudioFocusPolicy(true);
                 }
                 try {
-                    startArgPassedInLoadfile = (startMs > 0L);
-                    if (startMs > 0L) {
-                        mpv.command(new String[]{
-                                "loadfile", finalTarget, "replace", "-1",
-                                "start=" + String.format(Locale.US, "%.3f", startMs / 1000.0)
-                        });
-                    } else {
-                        mpv.command(new String[]{"loadfile", finalTarget, "replace"});
+                    synchronized (holder.mpvLock) {
+                        if (mpv == null || !mpv.isInitialized()) return;
+                        // Exact Neo-x (KinoXMpvView.kt) loadMedia sequence: start -> loadfile -> pause
+                        String startOpt = (startMs > 500L) ? String.format(Locale.US, "%.2f", startMs / 1000.0) : "none";
+                        startArgPassedInLoadfile = (startMs > 500L);
+                        mpv.setPropertyString("start", startOpt);
+                        mpv.command(new String[]{"loadfile", finalTarget});
+                        mpv.setPropertyBoolean("pause", startPaused);
                     }
-                    mpv.setPropertyBoolean("pause", startPaused);
                 } catch (Throwable t) {
                     startArgPassedInLoadfile = false;
                     loadingMediaInFlight = false;
+                    closeAndRemovePendingPfd(toCloseVault);
+                    closeAndRemovePendingPfd(toCloseContent);
                     recordMpvDiagnostic("mpv_loadfile_error", lastMpvSourceType, 0, t.getMessage());
-                } finally {
-                    // Safe to close superseded PFDs after loadfile has replaced the previous source
-                    handler.postDelayed(() -> {
-                        closeAndRemovePendingPfd(toCloseVault);
-                        closeAndRemovePendingPfd(toCloseContent);
-                    }, 300L);
                 }
                 if (btnPlayPause != null) btnPlayPause.setImageResource(isPausedByUser ? R.drawable.ic_play : R.drawable.ic_pause);
                 updateMediaSessionState(isPausedByUser ? PlaybackState.STATE_PAUSED : PlaybackState.STATE_PLAYING);
@@ -2986,16 +3149,12 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
                 }
             };
 
-            if ((surfaceCreated && holder.surfaceAttached) || isCurrentMediaAudioOnly() || mpvSurfaceView == null) {
+            if ((surfaceCreated && holder.surfaceAttached && !"null".equals(holder.lastAppliedVo))
+                    || isCurrentMediaAudioOnly() || !videoDisplayEnabled || mpvSurfaceView == null) {
                 pendingPlayStartRun.run();
-            } else {
-                // Give SurfaceView time to attach before issuing loadfile so MediaCodec doesn't start headless
-                handler.postDelayed(() -> {
-                    if (pendingPlayStartRun != null && seq == playbackSeq && !isFinishing() && !isDestroyed()) {
-                        pendingPlayStartRun.run();
-                    }
-                }, 600L);
             }
+            // Otherwise pendingPlayStartRun stays queued and fires immediately once SurfaceView
+            // creates/changes with non-zero dimensions or onStart() attaches a valid surface (no 600ms blind timeout).
 
             if (restoreCtx == null) {
                 if (!isModalOpen) hideControlsImmediately();
@@ -3107,8 +3266,13 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
         autoLangApplied = true;
 
         String savedAud = activeKeyPath != null ? prefs.getSavedAudioTrackSpec(activeKeyPath) : null;
+        NexaPlaybackEngineHolder holder = NexaPlaybackEngineHolder.get();
         if ("DISABLE".equals(savedAud)) {
-            try { mpv.setPropertyString("aid", "no"); } catch (Throwable ignored) {}
+            synchronized (holder.mpvLock) {
+                if (mpv != null && mpv.isInitialized()) {
+                    try { mpv.setPropertyString("aid", "no"); } catch (Throwable ignored) {}
+                }
+            }
         } else if (savedAud != null && !savedAud.isEmpty()) {
             int matchId = findMatchingMpvTrackId(audioTracks, savedAud);
             if (matchId >= 0) {
@@ -3117,7 +3281,11 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
                     if (t.id == matchId) { alreadySelected = t.selected; break; }
                 }
                 if (!alreadySelected) {
-                    try { mpv.setPropertyInt("aid", matchId); } catch (Throwable ignored) {}
+                    synchronized (holder.mpvLock) {
+                        if (mpv != null && mpv.isInitialized()) {
+                            try { mpv.setPropertyInt("aid", matchId); } catch (Throwable ignored) {}
+                        }
+                    }
                 }
             }
         } else {
@@ -3127,7 +3295,11 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
                     if (t.lang.toLowerCase(Locale.US).contains(alang)
                             || t.title.toLowerCase(Locale.US).contains(alang)) {
                         if (!t.selected) {
-                            try { mpv.setPropertyInt("aid", t.id); } catch (Throwable ignored) {}
+                            synchronized (holder.mpvLock) {
+                                if (mpv != null && mpv.isInitialized()) {
+                                    try { mpv.setPropertyInt("aid", t.id); } catch (Throwable ignored) {}
+                                }
+                            }
                         }
                         break;
                     }
@@ -3193,14 +3365,18 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
         activeSubIsMpvExternal = false;
         activeSubIsBitmap = track.isBitmapSub();
         usingExternalSubtitle = false;
-        try {
-            if (!track.selected) {
-                mpv.setPropertyInt("sid", track.id);
+        synchronized (NexaPlaybackEngineHolder.get().mpvLock) {
+            if (mpv != null && mpv.isInitialized()) {
+                try {
+                    if (!track.selected) {
+                        mpv.setPropertyInt("sid", track.id);
+                    }
+                    // Text tracks render through SubtitleOverlayView for full customization (font, color, pinch, drag).
+                    // Bitmap tracks (PGS, VobSub, DVD/DVB) render natively via libmpv.
+                    setMpvSubVisibility(activeSubIsBitmap);
+                } catch (Throwable ignored) {}
             }
-            // Text tracks render through SubtitleOverlayView for full customization (font, color, pinch, drag).
-            // Bitmap tracks (PGS, VobSub, DVD/DVB) render natively via libmpv.
-            setMpvSubVisibility(activeSubIsBitmap);
-        } catch (Throwable ignored) {}
+        }
         if (activeSubIsBitmap) {
             currentMpvSubText = "";
             if (subtitleOverlay != null) subtitleOverlay.setSubtitleText("");
@@ -3212,10 +3388,12 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
     }
 
     private void removeActiveExternalMpvSubTrack() {
-        if (mpv != null && activeExternalMpvSubId >= 0) {
-            try {
-                mpv.command(new String[]{"sub-remove", String.valueOf(activeExternalMpvSubId)});
-            } catch (Throwable ignored) {}
+        synchronized (NexaPlaybackEngineHolder.get().mpvLock) {
+            if (mpv != null && mpv.isInitialized() && activeExternalMpvSubId >= 0) {
+                try {
+                    mpv.command(new String[]{"sub-remove", String.valueOf(activeExternalMpvSubId)});
+                } catch (Throwable ignored) {}
+            }
         }
         activeExternalMpvSubId = -1;
     }
@@ -3230,75 +3408,88 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
         activeSubIsBitmap = false;
         currentMpvSubText = "";
         if (subtitleOverlay != null) subtitleOverlay.setSubtitleText("");
-        try {
-            mpv.command(new String[]{"sub-add", subFile.getAbsolutePath(), "select"});
-            Integer sid = mpv.getPropertyInt("sid");
-            if (sid != null && sid >= 0) {
-                activeMpvSubId = sid;
-                activeExternalMpvSubId = sid;
-            }
-            setMpvSubVisibility(true);
-            syncMpvNativeSubtitleStyle();
-            applyMpvSubDelayAndSpeed();
-        } catch (Throwable ignored) {}
+        synchronized (NexaPlaybackEngineHolder.get().mpvLock) {
+            if (mpv == null || !mpv.isInitialized()) return;
+            try {
+                mpv.command(new String[]{"sub-add", subFile.getAbsolutePath(), "select"});
+                Integer sid = mpv.getPropertyInt("sid");
+                if (sid != null && sid >= 0) {
+                    activeMpvSubId = sid;
+                    activeExternalMpvSubId = sid;
+                }
+                setMpvSubVisibility(true);
+                syncMpvNativeSubtitleStyle();
+                applyMpvSubDelayAndSpeed();
+            } catch (Throwable ignored) {}
+        }
     }
 
     private void syncMpvNativeSubtitleStyle() {
         if (mpv == null || prefs == null) return;
-        try {
-            int subSize = prefs.getSubSize();
-            double scale = Math.max(0.5, Math.min(2.5, subSize / 20.0));
-            mpv.setPropertyDouble("sub-scale", scale);
-            mpv.setPropertyString("sub-color", String.format(Locale.US, "#%06X", prefs.getSubColor() & 0xFFFFFF));
-            int bgOp = Math.max(0, Math.min(255, prefs.getSubBgOpacity()));
-            mpv.setPropertyString("sub-back-color", String.format(Locale.US, "#%02X000000", bgOp));
-            mpv.setPropertyDouble("sub-outline-size", Math.max(0.0, prefs.getSubOutlineThickness() * 1.5));
-            mpv.setPropertyDouble("sub-shadow-offset", prefs.isSubShadowEnabled() ? 1.0 : 0.0);
-            mpv.setPropertyBoolean("sub-bold", prefs.isSubBold());
-            float yNorm = prefs.getSubPosYNorm();
-            int posPct = yNorm >= 0.1f && yNorm <= 0.98f ? Math.round(yNorm * 100f) : 95;
-            mpv.setPropertyInt("sub-pos", posPct);
-        } catch (Throwable ignored) {}
+        synchronized (NexaPlaybackEngineHolder.get().mpvLock) {
+            if (mpv == null || !mpv.isInitialized()) return;
+            try {
+                int subSize = prefs.getSubSize();
+                double scale = Math.max(0.5, Math.min(2.5, subSize / 20.0));
+                mpv.setPropertyDouble("sub-scale", scale);
+                mpv.setPropertyString("sub-color", String.format(Locale.US, "#%06X", prefs.getSubColor() & 0xFFFFFF));
+                int bgOp = Math.max(0, Math.min(255, prefs.getSubBgOpacity()));
+                mpv.setPropertyString("sub-back-color", String.format(Locale.US, "#%02X000000", bgOp));
+                mpv.setPropertyDouble("sub-outline-size", Math.max(0.0, prefs.getSubOutlineThickness() * 1.5));
+                mpv.setPropertyDouble("sub-shadow-offset", prefs.isSubShadowEnabled() ? 1.0 : 0.0);
+                mpv.setPropertyBoolean("sub-bold", prefs.isSubBold());
+                float yNorm = prefs.getSubPosYNorm();
+                int posPct = yNorm >= 0.1f && yNorm <= 0.98f ? Math.round(yNorm * 100f) : 95;
+                mpv.setPropertyInt("sub-pos", posPct);
+            } catch (Throwable ignored) {}
+        }
     }
 
     private void applyMpvAudioDelay() {
-        if (mpv == null) return;
-        try {
-            mpv.setPropertyDouble("audio-delay", audioDelayMs / 1000.0);
-            lastAppliedAudioDelayMs = audioDelayMs;
-        } catch (Throwable ignored) {}
+        synchronized (NexaPlaybackEngineHolder.get().mpvLock) {
+            if (mpv == null || !mpv.isInitialized()) return;
+            try {
+                mpv.setPropertyDouble("audio-delay", audioDelayMs / 1000.0);
+                lastAppliedAudioDelayMs = audioDelayMs;
+            } catch (Throwable ignored) {}
+        }
     }
 
     private void applyMpvSubDelayAndSpeed() {
-        if (mpv == null) return;
-        try {
-            mpv.setPropertyDouble("sub-delay", subDelayMs / 1000.0);
-            mpv.setPropertyDouble("sub-speed", Math.max(0.5, Math.min(2.0, subSpeedPercent / 100.0)));
-            lastAppliedSubDelayMs = subDelayMs;
-            lastAppliedSubSpeedPercent = subSpeedPercent;
-        } catch (Throwable ignored) {}
+        synchronized (NexaPlaybackEngineHolder.get().mpvLock) {
+            if (mpv == null || !mpv.isInitialized()) return;
+            try {
+                mpv.setPropertyDouble("sub-delay", subDelayMs / 1000.0);
+                mpv.setPropertyDouble("sub-speed", Math.max(0.5, Math.min(2.0, subSpeedPercent / 100.0)));
+                lastAppliedSubDelayMs = subDelayMs;
+                lastAppliedSubSpeedPercent = subSpeedPercent;
+            } catch (Throwable ignored) {}
+        }
     }
 
     private void applyMpvVideoFilters() {
         if (mpv == null || prefs == null) return;
-        try {
-            int bri = clampInt(Math.round((prefs.getVideoBrightness() - 1.0f) * 100f), -100, 100);
-            int con = clampInt(Math.round((prefs.getVideoContrast() - 1.0f) * 100f), -100, 100);
-            int sat = clampInt(Math.round((prefs.getVideoSaturation() - 1.0f) * 100f), -100, 100);
-            int gam = clampInt(Math.round((prefs.getVideoGamma() - 1.0f) * 100f), -100, 100);
-            int hue = clampInt(Math.round(prefs.getVideoHue() * (100f / 180f)), -100, 100);
-            int deint = prefs.getDeinterlaceMode();
-            boolean isDefault = (bri == 0 && con == 0 && sat == 0 && gam == 0 && hue == 0 && deint == 0);
-            if (isDefault && filtersWereDefault) return;
-            filtersWereDefault = isDefault;
-            mpv.setPropertyInt("brightness", bri);
-            mpv.setPropertyInt("contrast", con);
-            mpv.setPropertyInt("saturation", sat);
-            mpv.setPropertyInt("gamma", gam);
-            mpv.setPropertyInt("hue", hue);
-            String deintVal = (deint == 1) ? "auto" : ((deint == 2) ? "yes" : "no");
-            mpv.setPropertyString("deinterlace", deintVal);
-        } catch (Throwable ignored) {}
+        synchronized (NexaPlaybackEngineHolder.get().mpvLock) {
+            if (mpv == null || !mpv.isInitialized()) return;
+            try {
+                int bri = clampInt(Math.round((prefs.getVideoBrightness() - 1.0f) * 100f), -100, 100);
+                int con = clampInt(Math.round((prefs.getVideoContrast() - 1.0f) * 100f), -100, 100);
+                int sat = clampInt(Math.round((prefs.getVideoSaturation() - 1.0f) * 100f), -100, 100);
+                int gam = clampInt(Math.round((prefs.getVideoGamma() - 1.0f) * 100f), -100, 100);
+                int hue = clampInt(Math.round(prefs.getVideoHue() * (100f / 180f)), -100, 100);
+                int deint = prefs.getDeinterlaceMode();
+                boolean isDefault = (bri == 0 && con == 0 && sat == 0 && gam == 0 && hue == 0 && deint == 0);
+                if (isDefault && filtersWereDefault) return;
+                filtersWereDefault = isDefault;
+                mpv.setPropertyInt("brightness", bri);
+                mpv.setPropertyInt("contrast", con);
+                mpv.setPropertyInt("saturation", sat);
+                mpv.setPropertyInt("gamma", gam);
+                mpv.setPropertyInt("hue", hue);
+                String deintVal = (deint == 1) ? "auto" : ((deint == 2) ? "yes" : "no");
+                mpv.setPropertyString("deinterlace", deintVal);
+            } catch (Throwable ignored) {}
+        }
     }
 
     private static int clampInt(int v, int min, int max) {
@@ -3432,11 +3623,13 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
         mpvMediaEndedSent = false;
         lastKnownPosMs = targetMs;
         NexaPlaybackEngineHolder.get().lastPosMs = targetMs;
-        if (mpv != null) {
-            try {
-                String secStr = String.format(Locale.US, "%.3f", Math.max(0L, targetMs) / 1000.0);
-                mpv.command(new String[]{"seek", secStr, exact ? "absolute+exact" : "absolute+keyframes"});
-            } catch (Throwable ignored) {}
+        synchronized (NexaPlaybackEngineHolder.get().mpvLock) {
+            if (mpv != null && mpv.isInitialized()) {
+                try {
+                    String secStr = String.format(Locale.US, "%.3f", Math.max(0L, targetMs) / 1000.0);
+                    mpv.command(new String[]{"seek", secStr, exact ? "absolute+exact" : "absolute+keyframes"});
+                } catch (Throwable ignored) {}
+            }
         }
         updateOverlaySubtitleAt(targetMs);
     }
@@ -3449,8 +3642,8 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
         if (updateUi) updateSeekUi(action.targetMs, length);
         if (action.dispatchNow) {
             handler.removeCallbacks(seekFlushRun);
-            // Use fast keyframe seeks while playing/dragging; reserve exact seeks for paused scrubbing or explicit jumps
-            boolean useExact = !fastSeek || (fromRelease && isPausedByUser);
+            // Match Neo-x: use fast keyframe seeks during scrub drag/release; reserve exact seeks for explicit jumps
+            boolean useExact = !fastSeek;
             dispatchMpvSeek(action.targetMs, useExact);
         } else if (action.scheduleFlushDelayMs > 0L) {
             handler.removeCallbacks(seekFlushRun);
@@ -3872,11 +4065,15 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
         activeDecoder = mode;
         activeEngineSlot = MediaProbeHelper.slotForDecoder(mode);
         if (mpv != null) {
-            try {
-                String wantHwdec = MediaProbeHelper.mpvHwdecValue(mode);
-                mpv.setPropertyString("hwdec", wantHwdec);
-                lastAppliedHwdec = wantHwdec;
-            } catch (Throwable ignored) {}
+            synchronized (NexaPlaybackEngineHolder.get().mpvLock) {
+                if (mpv != null && mpv.isInitialized()) {
+                    try {
+                        String wantHwdec = MediaProbeHelper.mpvHwdecValue(mode);
+                        mpv.setPropertyString("hwdec", wantHwdec);
+                        lastAppliedHwdec = wantHwdec;
+                    } catch (Throwable ignored) {}
+                }
+            }
             applySwPerformanceTuning(mode == MediaProbeHelper.DECODER_SW);
             applyMpvRatioAndTransform();
             // Re-seek gently so the decoder swap takes effect on the next frame immediately
@@ -3904,7 +4101,8 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
     }
 
     private void applySpecificSpeedToActiveEngine(float speed) {
-        if (mpv != null) {
+        synchronized (NexaPlaybackEngineHolder.get().mpvLock) {
+            if (mpv == null || !mpv.isInitialized()) return;
             try {
                 boolean pitchNeeded = prefs == null || prefs.isPitchPreserveSpeed();
                 if (lastAppliedPitchCorrection == null || lastAppliedPitchCorrection != pitchNeeded) {
@@ -3979,12 +4177,14 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
                 NexaPlaybackEngineHolder.get().replaceTempAudioFile(copied);
                 runOnUiThread(() -> {
                     if (isFinishing() || isDestroyed() || !hasActivePlayer() || seq != playbackSeq) return;
-                    if (mpv != null) {
-                        try {
-                            mpv.command(new String[]{"audio-add", copied.getAbsolutePath(), "select"});
-                            showHud("Audio track loaded");
-                        } catch (Throwable t) {
-                            showHud("Unable to add audio track");
+                    synchronized (NexaPlaybackEngineHolder.get().mpvLock) {
+                        if (mpv != null && mpv.isInitialized()) {
+                            try {
+                                mpv.command(new String[]{"audio-add", copied.getAbsolutePath(), "select"});
+                                showHud("Audio track loaded");
+                            } catch (Throwable t) {
+                                showHud("Unable to add audio track");
+                            }
                         }
                     }
                 });
@@ -4002,72 +4202,74 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
     }
 
     private void applyMpvRatioAndTransformForPip(boolean inPip) {
-        if (mpv == null) return;
-        try {
-            String aspectOverride;
-            switch (ratioMode) {
-                case 1: aspectOverride = "16:9"; break;
-                case 2: aspectOverride = "4:3"; break;
-                case 3: aspectOverride = "1:1"; break;
-                case 4: aspectOverride = "21:9"; break;
-                case 5: aspectOverride = "18:9"; break;
-                case 0:
-                case 6:
-                case 7:
-                default: aspectOverride = "-1"; break;
-            }
-            if (!aspectOverride.equals(lastAppliedAspectOverride)) {
-                mpv.setPropertyString("video-aspect-override", aspectOverride);
-                lastAppliedAspectOverride = aspectOverride;
-            }
-            boolean keepAspect = inPip || ratioMode != 7;
-            if (lastAppliedKeepAspect == null || lastAppliedKeepAspect != keepAspect) {
-                mpv.setPropertyBoolean("keepaspect", keepAspect);
-                lastAppliedKeepAspect = keepAspect;
-            }
-            double panscan = (!inPip && ratioMode == 6) ? 1.0 : 0.0;
-            if (Double.isNaN(lastAppliedPanscan) || Math.abs(lastAppliedPanscan - panscan) > 0.0001) {
-                mpv.setPropertyDouble("panscan", panscan);
-                lastAppliedPanscan = panscan;
-            }
-
-            double effectiveZoom = inPip ? 1.0 : Math.max(0.5, Math.min(4.0, zoomScale));
-            double mpvZoom = Math.log(effectiveZoom) / Math.log(2.0);
-            if (Double.isNaN(lastAppliedVideoZoom) || Math.abs(lastAppliedVideoZoom - mpvZoom) > 0.0001) {
-                mpv.setPropertyDouble("video-zoom", mpvZoom);
-                lastAppliedVideoZoom = mpvZoom;
-            }
-
-            int rot = ((videoRotationDeg % 360) + 360) % 360;
-            if (rot != lastAppliedVideoRotate) {
-                mpv.setPropertyInt("video-rotate", rot);
-                lastAppliedVideoRotate = rot;
-            }
-            boolean mirrorActive = !inPip && isMirrored;
-            String wantVf = mirrorActive ? "hflip" : "";
-            boolean vfChanged = !wantVf.equals(lastAppliedVf);
-            if (mirrorActive && (activeDecoder == MediaProbeHelper.DECODER_HW || activeDecoder == MediaProbeHelper.DECODER_AUTO)) {
-                // CPU/GPU video filter hflip requires non-zero-copy frames on Android MediaCodec
-                String copyHwdec = "mediacodec-copy";
-                if (!copyHwdec.equals(lastAppliedHwdec)) {
-                    mpv.setPropertyString("hwdec", copyHwdec);
-                    lastAppliedHwdec = copyHwdec;
+        synchronized (NexaPlaybackEngineHolder.get().mpvLock) {
+            if (mpv == null || !mpv.isInitialized()) return;
+            try {
+                String aspectOverride;
+                switch (ratioMode) {
+                    case 1: aspectOverride = "16:9"; break;
+                    case 2: aspectOverride = "4:3"; break;
+                    case 3: aspectOverride = "1:1"; break;
+                    case 4: aspectOverride = "21:9"; break;
+                    case 5: aspectOverride = "18:9"; break;
+                    case 0:
+                    case 6:
+                    case 7:
+                    default: aspectOverride = "-1"; break;
                 }
-            } else if (!mirrorActive && vfChanged && "hflip".equals(lastAppliedVf)) {
-                int fileOverride = (activeKeyPath != null && prefs != null) ? prefs.getFileDecoderMode(activeKeyPath) : -1;
-                int baseMode = fileOverride >= 0 ? fileOverride : decoderMode;
-                int restoreMode = fallbackAttempted ? activeDecoder : baseMode;
-                String wantHwdec = MediaProbeHelper.mpvHwdecValue(restoreMode);
-                if (!wantHwdec.equals(lastAppliedHwdec)) {
-                    mpv.setPropertyString("hwdec", wantHwdec);
-                    lastAppliedHwdec = wantHwdec;
+                if (!aspectOverride.equals(lastAppliedAspectOverride)) {
+                    mpv.setPropertyString("video-aspect-override", aspectOverride);
+                    lastAppliedAspectOverride = aspectOverride;
                 }
-            }
-            if (vfChanged) {
-                mpv.setPropertyString("vf", wantVf);
-                lastAppliedVf = wantVf;
-            }
-        } catch (Throwable ignored) {}
+                boolean keepAspect = inPip || ratioMode != 7;
+                if (lastAppliedKeepAspect == null || lastAppliedKeepAspect != keepAspect) {
+                    mpv.setPropertyBoolean("keepaspect", keepAspect);
+                    lastAppliedKeepAspect = keepAspect;
+                }
+                double panscan = (!inPip && ratioMode == 6) ? 1.0 : 0.0;
+                if (Double.isNaN(lastAppliedPanscan) || Math.abs(lastAppliedPanscan - panscan) > 0.0001) {
+                    mpv.setPropertyDouble("panscan", panscan);
+                    lastAppliedPanscan = panscan;
+                }
+
+                double effectiveZoom = inPip ? 1.0 : Math.max(0.5, Math.min(4.0, zoomScale));
+                double mpvZoom = Math.log(effectiveZoom) / Math.log(2.0);
+                if (Double.isNaN(lastAppliedVideoZoom) || Math.abs(lastAppliedVideoZoom - mpvZoom) > 0.0001) {
+                    mpv.setPropertyDouble("video-zoom", mpvZoom);
+                    lastAppliedVideoZoom = mpvZoom;
+                }
+
+                int rot = ((videoRotationDeg % 360) + 360) % 360;
+                if (rot != lastAppliedVideoRotate) {
+                    mpv.setPropertyInt("video-rotate", rot);
+                    lastAppliedVideoRotate = rot;
+                }
+                boolean mirrorActive = !inPip && isMirrored;
+                String wantVf = mirrorActive ? "hflip" : "";
+                boolean vfChanged = !wantVf.equals(lastAppliedVf);
+                if (mirrorActive && (activeDecoder == MediaProbeHelper.DECODER_HW || activeDecoder == MediaProbeHelper.DECODER_AUTO)) {
+                    // CPU/GPU video filter hflip requires non-zero-copy frames on Android MediaCodec
+                    String copyHwdec = "mediacodec-copy";
+                    if (!copyHwdec.equals(lastAppliedHwdec)) {
+                        mpv.setPropertyString("hwdec", copyHwdec);
+                        lastAppliedHwdec = copyHwdec;
+                    }
+                } else if (!mirrorActive && vfChanged && "hflip".equals(lastAppliedVf)) {
+                    int fileOverride = (activeKeyPath != null && prefs != null) ? prefs.getFileDecoderMode(activeKeyPath) : -1;
+                    int baseMode = fileOverride >= 0 ? fileOverride : decoderMode;
+                    int restoreMode = fallbackAttempted ? activeDecoder : baseMode;
+                    String wantHwdec = MediaProbeHelper.mpvHwdecValue(restoreMode);
+                    if (!wantHwdec.equals(lastAppliedHwdec)) {
+                        mpv.setPropertyString("hwdec", wantHwdec);
+                        lastAppliedHwdec = wantHwdec;
+                    }
+                }
+                if (vfChanged) {
+                    mpv.setPropertyString("vf", wantVf);
+                    lastAppliedVf = wantVf;
+                }
+            } catch (Throwable ignored) {}
+        }
     }
 
     private void cycleAspectRatio() {
@@ -4508,27 +4710,31 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
     }
 
     private long queryMpvPositionMs() {
-        if (mpv != null) {
-            try {
-                Double pos = mpv.getPropertyDouble("time-pos");
-                if (pos != null && !pos.isNaN() && pos >= 0.0) {
-                    lastKnownPosMs = Math.round(pos * 1000.0);
-                    return lastKnownPosMs;
-                }
-            } catch (Throwable ignored) {}
+        synchronized (NexaPlaybackEngineHolder.get().mpvLock) {
+            if (mpv != null && mpv.isInitialized()) {
+                try {
+                    Double pos = mpv.getPropertyDouble("time-pos");
+                    if (pos != null && !pos.isNaN() && pos >= 0.0) {
+                        lastKnownPosMs = Math.round(pos * 1000.0);
+                        return lastKnownPosMs;
+                    }
+                } catch (Throwable ignored) {}
+            }
         }
         return Math.max(0L, lastKnownPosMs);
     }
 
     private long queryMpvDurationMs() {
-        if (mpv != null) {
-            try {
-                Double dur = mpv.getPropertyDouble("duration");
-                if (dur != null && !dur.isNaN() && dur > 0.0) {
-                    totalLen = Math.round(dur * 1000.0);
-                    return totalLen;
-                }
-            } catch (Throwable ignored) {}
+        synchronized (NexaPlaybackEngineHolder.get().mpvLock) {
+            if (mpv != null && mpv.isInitialized()) {
+                try {
+                    Double dur = mpv.getPropertyDouble("duration");
+                    if (dur != null && !dur.isNaN() && dur > 0.0) {
+                        totalLen = Math.round(dur * 1000.0);
+                        return totalLen;
+                    }
+                } catch (Throwable ignored) {}
+            }
         }
         return Math.max(0L, totalLen);
     }
@@ -4572,11 +4778,14 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
     }
 
     private void setMpvSubVisibility(boolean visible) {
-        if (mpv == null || lastAppliedSubVisibility == visible) return;
-        try {
-            mpv.setPropertyBoolean("sub-visibility", visible);
-            lastAppliedSubVisibility = visible;
-        } catch (Throwable ignored) {}
+        if (lastAppliedSubVisibility == visible) return;
+        synchronized (NexaPlaybackEngineHolder.get().mpvLock) {
+            if (mpv == null || !mpv.isInitialized()) return;
+            try {
+                mpv.setPropertyBoolean("sub-visibility", visible);
+                lastAppliedSubVisibility = visible;
+            } catch (Throwable ignored) {}
+        }
     }
 
     private void disableEmbeddedSubtitleTrack() {
@@ -4584,11 +4793,13 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
         activeSubIsBitmap = false;
         activeSubIsMpvExternal = false;
         currentMpvSubText = "";
-        if (mpv != null) {
-            try {
-                mpv.setPropertyString("sid", "no");
-                setMpvSubVisibility(false);
-            } catch (Throwable ignored) {}
+        synchronized (NexaPlaybackEngineHolder.get().mpvLock) {
+            if (mpv != null && mpv.isInitialized()) {
+                try {
+                    mpv.setPropertyString("sid", "no");
+                    setMpvSubVisibility(false);
+                } catch (Throwable ignored) {}
+            }
         }
     }
 
@@ -4665,10 +4876,14 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
         if (mpv != null) {
             int id = entry == null ? -1 : entry.id;
             if (isAudio) {
-                try {
-                    if (id < 0) mpv.setPropertyString("aid", "no");
-                    else mpv.setPropertyInt("aid", id);
-                } catch (Throwable ignored) {}
+                synchronized (NexaPlaybackEngineHolder.get().mpvLock) {
+                    if (mpv != null && mpv.isInitialized()) {
+                        try {
+                            if (id < 0) mpv.setPropertyString("aid", "no");
+                            else mpv.setPropertyInt("aid", id);
+                        } catch (Throwable ignored) {}
+                    }
+                }
             } else {
                 if (id < 0) {
                     removeActiveExternalMpvSubTrack();
@@ -4685,10 +4900,14 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
                     if (match != null) {
                         activateMpvEmbeddedSubTrack(match);
                     } else {
-                        try {
-                            mpv.setPropertyInt("sid", id);
-                            setMpvSubVisibility(false);
-                        } catch (Throwable ignored) {}
+                        synchronized (NexaPlaybackEngineHolder.get().mpvLock) {
+                            if (mpv != null && mpv.isInitialized()) {
+                                try {
+                                    mpv.setPropertyInt("sid", id);
+                                    setMpvSubVisibility(false);
+                                } catch (Throwable ignored) {}
+                            }
+                        }
                     }
                 }
             }
@@ -4793,31 +5012,42 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
     @Override public String buildDiagnosticsText() {
         StringBuilder live = new StringBuilder();
         if (mpv != null) {
-            try {
-                String hwCur = mpv.getPropertyString("hwdec-current");
-                String vCodec = mpv.getPropertyString("video-codec");
-                String aCodec = mpv.getPropertyString("audio-codec-name");
-                Double fps = mpv.getPropertyDouble("estimated-vf-fps");
-                Integer drops = mpv.getPropertyInt("frame-drop-count");
-                Integer decDrops = mpv.getPropertyInt("decoder-frame-drop-count");
-                Double cacheDur = mpv.getPropertyDouble("demuxer-cache-duration");
-                if (hwCur != null && !hwCur.isEmpty()) {
-                    boolean isSwLive = "no".equalsIgnoreCase(hwCur.trim()) || "none".equalsIgnoreCase(hwCur.trim());
-                    live.append("HWDec Current: ").append(isSwLive ? "no (FFmpeg SW)" : hwCur).append('\n');
+            String hwCur = null;
+            String vCodec = null;
+            String aCodec = null;
+            Double fps = null;
+            Integer drops = null;
+            Integer decDrops = null;
+            Double cacheDur = null;
+            synchronized (NexaPlaybackEngineHolder.get().mpvLock) {
+                if (mpv != null && mpv.isInitialized()) {
+                    try {
+                        hwCur = mpv.getPropertyString("hwdec-current");
+                        vCodec = mpv.getPropertyString("video-codec");
+                        aCodec = mpv.getPropertyString("audio-codec-name");
+                        fps = mpv.getPropertyDouble("estimated-vf-fps");
+                        drops = mpv.getPropertyInt("frame-drop-count");
+                        decDrops = mpv.getPropertyInt("decoder-frame-drop-count");
+                        cacheDur = mpv.getPropertyDouble("demuxer-cache-duration");
+                    } catch (Throwable ignored) {}
                 }
-                if (vCodec != null && !vCodec.isEmpty()) live.append("Live Video: ").append(vCodec).append('\n');
-                if (aCodec != null && !aCodec.isEmpty()) live.append("Live Audio: ").append(aCodec).append('\n');
-                if (fps != null && !fps.isNaN() && fps > 0) {
-                    live.append(String.format(Locale.US, "Output FPS: %.2f\n", fps));
-                }
-                if (drops != null || decDrops != null) {
-                    live.append("Dropped Frames: ").append(drops != null ? drops : 0)
-                            .append(" (decoder: ").append(decDrops != null ? decDrops : 0).append(")\n");
-                }
-                if (cacheDur != null && !cacheDur.isNaN() && cacheDur >= 0) {
-                    live.append(String.format(Locale.US, "Cache Ahead: %.1f s\n", cacheDur));
-                }
-            } catch (Throwable ignored) {}
+            }
+            if (hwCur != null && !hwCur.isEmpty()) {
+                boolean isSwLive = "no".equalsIgnoreCase(hwCur.trim()) || "none".equalsIgnoreCase(hwCur.trim());
+                live.append("HWDec Current: ").append(isSwLive ? "no (FFmpeg SW)" : hwCur).append('\n');
+            }
+            if (vCodec != null && !vCodec.isEmpty()) live.append("Live Video: ").append(vCodec).append('\n');
+            if (aCodec != null && !aCodec.isEmpty()) live.append("Live Audio: ").append(aCodec).append('\n');
+            if (fps != null && !fps.isNaN() && fps > 0) {
+                live.append(String.format(Locale.US, "Output FPS: %.2f\n", fps));
+            }
+            if (drops != null || decDrops != null) {
+                live.append("Dropped Frames: ").append(drops != null ? drops : 0)
+                        .append(" (decoder: ").append(decDrops != null ? decDrops : 0).append(")\n");
+            }
+            if (cacheDur != null && !cacheDur.isNaN() && cacheDur >= 0) {
+                live.append(String.format(Locale.US, "Cache Ahead: %.1f s\n", cacheDur));
+            }
         }
         return MediaProbeHelper.buildDiagnosticsText(
                 getCurrentItem(), currentProbe, live.length() > 0 ? live.toString().trim() : null,
@@ -5038,10 +5268,12 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
     }
     @Override public void onToggleSwAudioDecoder(boolean enabled) {
         prefs.setSwAudioDecoder(enabled);
-        if (mpv != null) {
-            try {
-                mpv.setPropertyString("ad-lavc-threads", "0");
-            } catch (Throwable ignored) {}
+        synchronized (NexaPlaybackEngineHolder.get().mpvLock) {
+            if (mpv != null && mpv.isInitialized()) {
+                try {
+                    mpv.setPropertyString("ad-lavc-threads", "0");
+                } catch (Throwable ignored) {}
+            }
         }
         showHud(enabled ? "SW Audio Decoder: ON" : "SW Audio Decoder: OFF");
     }
@@ -5149,16 +5381,25 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
         h.activityInForeground = true;
         h.attachedCallbacks = holderCallbacks;
         h.setHeadlessMode(getApplicationContext(), false);
-        if (mpv != null && !mpvObserverAttached) {
-            try {
-                mpv.addObserver(mpvEventObserver);
-                mpv.addLogObserver(mpvLogObserver);
-                mpvObserverAttached = true;
-            } catch (Throwable ignored) {}
+        if (!mpvObserverAttached) {
+            synchronized (h.mpvLock) {
+                if (mpv != null && mpv.isInitialized() && !mpvObserverAttached) {
+                    try {
+                        mpv.addObserver(mpvEventObserver);
+                        mpv.addLogObserver(mpvLogObserver);
+                        mpvObserverAttached = true;
+                    } catch (Throwable ignored) {}
+                }
+            }
         }
         Surface validSurface = getValidMpvSurface();
         if (mpv != null && mpv.isInitialized() && surfaceCreated && validSurface != null && !h.surfaceAttached) {
             attachMpvSurface(validSurface, mpvSurfaceView.getWidth(), mpvSurfaceView.getHeight());
+        }
+        if (pendingPlayStartRun != null && (
+                (surfaceCreated && h.surfaceAttached && !"null".equals(h.lastAppliedVo))
+                        || isCurrentMediaAudioOnly() || !videoDisplayEnabled || mpvSurfaceView == null)) {
+            pendingPlayStartRun.run();
         }
     }
 
@@ -5181,7 +5422,7 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
         if (isMuted) applyMuteState();
         NexaPlaybackEngineHolder h = NexaPlaybackEngineHolder.get();
         boolean waitingForVideoSurface = hasStartedPlayback && !isCurrentMediaAudioOnly()
-                && videoDisplayEnabled && !h.surfaceAttached;
+                && videoDisplayEnabled && (!h.surfaceAttached || "null".equals(h.lastAppliedVo));
         if (resumeAfterBackground && hasStartedPlayback) {
             resumeAfterBackground = false;
             if (waitingForVideoSurface) {
@@ -5227,6 +5468,7 @@ public class PlayerActivity extends AppCompatActivity implements PlayerOverlayHe
         super.onPause();
         pendingPausedFrameRefresh = false;
         pendingResumeOnSurfaceAttach = false;
+        handler.removeCallbacks(surfaceResumeRun);
         if (hasAdjustedBrightnessThisSession && lastGestureBrightness >= 0.01f
                 && prefs != null && prefs.isRememberBrightness()) {
             prefs.setSavedBrightness(lastGestureBrightness);

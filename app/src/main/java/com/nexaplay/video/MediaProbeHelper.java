@@ -350,7 +350,7 @@ public final class MediaProbeHelper {
             int userDecoderMode,
             int audioOutMode,
             float speed) {
-        return buildDiagnosticsText(item, probe, liveStatsText, activeDecoder, userDecoderMode, audioOutMode, speed, true);
+        return buildDiagnosticsText(item, probe, liveStatsText, activeDecoder, userDecoderMode, audioOutMode, speed, false);
     }
 
     public static String buildDiagnosticsText(
@@ -407,7 +407,7 @@ public final class MediaProbeHelper {
         String[] aoutNames = {"Auto (AudioTrack + OpenSL)", "OpenSL ES", "AudioTrack Direct"};
         sb.append("Engine: mpv-android-lib 0.2.2 (FFmpeg + libass)\n");
         sb.append("Video Output: ").append(hdrToneMappingEnabled
-                ? "OpenGL ES GPU (10-bit / BT.2390 HDR tone-mapping)\n"
+                ? "OpenGL ES GPU (10-bit / Mobius HDR tone-mapping)\n"
                 : "OpenGL ES GPU (standard SDR / fast mode)\n");
         sb.append("Active Decoder: ").append(decNames[Math.max(0, Math.min(3, activeDecoder))])
                 .append(" (Setting: ").append(decNames[Math.max(0, Math.min(3, userDecoderMode))]).append(")\n");

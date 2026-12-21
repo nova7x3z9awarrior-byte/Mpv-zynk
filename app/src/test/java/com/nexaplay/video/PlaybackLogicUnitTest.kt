@@ -570,7 +570,7 @@ class PlaybackLogicUnitTest {
             demoItem, null, null,
             MediaProbeHelper.DECODER_HW, MediaProbeHelper.DECODER_AUTO, 0, 1.0f, true
         )
-        assertTrue(hdrOnDiag.contains("BT.2390 HDR tone-mapping"))
+        assertTrue(hdrOnDiag.contains("Mobius HDR tone-mapping"))
         val hdrOffDiag = MediaProbeHelper.buildDiagnosticsText(
             demoItem, null, null,
             MediaProbeHelper.DECODER_HW, MediaProbeHelper.DECODER_AUTO, 0, 1.0f, false
@@ -912,17 +912,18 @@ class PlaybackLogicUnitTest {
             "/tmp/mpv-shaders"
         )
 
-        // Video & OpenGL ES 10-bit / HDR tone-mapping pipeline
+        // Exact Neo-x OpenGL ES GPU defaults (fast startup, gpu-dumb-mode=yes by default)
         assertEquals("gpu", opts["vo"])
         assertEquals("android", opts["gpu-context"])
+        assertEquals("opengl", opts["gpu-api"])
         assertEquals("yes", opts["opengl-es"])
-        assertEquals("no", opts["gpu-dumb-mode"])
-        assertEquals("bt.2390", opts["tone-mapping"])
-        assertEquals("no", opts["hdr-compute-peak"])
-        assertEquals("yes", opts["target-colorspace-hint"])
-        assertEquals("perceptual", opts["gamut-mapping-mode"])
-        assertEquals("auto", opts["dither-depth"])
-        assertEquals("auto", opts["fbo-format"])
+        assertEquals("yes", opts["gpu-sw"])
+        assertEquals("no", opts["gpu-debug"])
+        assertEquals("yes", opts["gpu-dumb-mode"])
+        assertEquals("no", opts["opengl-pbo"])
+        assertFalse(opts.containsKey("tone-mapping"))
+        assertFalse(opts.containsKey("gamut-mapping-mode"))
+        assertFalse(opts.containsKey("fbo-format"))
         assertEquals("no", opts["interpolation"])
         assertEquals("bilinear", opts["scale"])
         assertEquals("bilinear", opts["cscale"])
@@ -934,12 +935,15 @@ class PlaybackLogicUnitTest {
         assertEquals("fast", opts["profile"])
         assertEquals("no", opts["force-window"])
 
-        // When HDR tone-mapping is toggled off, lightweight gpu-dumb-mode is restored
-        val liteOpts = MpvPlaybackConfig.buildHdrToneMappingOptions(false)
-        assertEquals("yes", liteOpts["gpu-dumb-mode"])
-        assertFalse(liteOpts.containsKey("tone-mapping"))
+        // When HDR tone-mapping is explicitly enabled, Mobius OpenGL ES shader path activates
+        val hdrOpts = MpvPlaybackConfig.buildHdrToneMappingOptions(true)
+        assertEquals("no", hdrOpts["gpu-dumb-mode"])
+        assertEquals("mobius", hdrOpts["tone-mapping"])
+        assertEquals("no", hdrOpts["hdr-compute-peak"])
+        assertEquals("no", hdrOpts["target-colorspace-hint"])
+        assertEquals("no", hdrOpts["dither-depth"])
 
-        // Decoder & software fallback pipeline
+        // Decoder & software fallback pipeline (exact Neo-x)
         assertEquals("mediacodec", opts["hwdec"])
         assertEquals("all", opts["hwdec-codecs"])
         assertEquals("yes", opts["hwdec-software-fallback"])
@@ -952,9 +956,13 @@ class PlaybackLogicUnitTest {
         assertEquals("no", opts["hr-seek"])
         assertEquals("yes", opts["hr-seek-framedrop"])
 
-        // Low-latency audio output
+        // AudioTrack / OpenSL ES output (exact Neo-x)
         assertEquals("audiotrack,opensles", opts["ao"])
-        assertEquals("0.05", opts["audio-buffer"])
+        assertEquals("0.15", opts["audio-buffer"])
+        assertFalse(opts.containsKey("audio-channels"))
+        assertFalse(opts.containsKey("audio-stream-silence"))
+        assertFalse(opts.containsKey("audio-wait-open"))
+        assertEquals("0.05", MpvPlaybackConfig.mpvAudioBufferValue(0))
         assertEquals("0.03", MpvPlaybackConfig.mpvAudioBufferValue(1))
         assertEquals("0.15", MpvPlaybackConfig.mpvAudioBufferValue(2))
         assertEquals("yes", opts["audio-pitch-correction"])
@@ -962,6 +970,7 @@ class PlaybackLogicUnitTest {
 
         // Cache & lifecycle
         assertEquals("yes", opts["cache"])
+        assertFalse(opts.containsKey("cache-pause-initial"))
         assertEquals("yes", opts["demuxer-seekable-cache"])
         assertEquals("25", opts["demuxer-readahead-secs"])
         assertEquals("41943040", opts["demuxer-max-bytes"])
@@ -971,15 +980,19 @@ class PlaybackLogicUnitTest {
 
         // Subtitles (mpv-android-lib 0.2.2 / mpv 0.39+ uses sub-outline-size instead of sub-border-size)
         assertEquals("fuzzy", opts["sub-auto"])
+        assertEquals("utf-8", opts["sub-codepage"])
+        assertEquals("iso-8859-1", MpvPlaybackConfig.normalizeSubCodepage("ISO-8859-1"))
+        assertEquals("cp1256", MpvPlaybackConfig.normalizeSubCodepage("Windows-1256"))
         assertEquals("no", opts["blend-subtitles"])
         assertEquals("3", opts["sub-outline-size"])
         assertEquals("1", opts["sub-shadow-offset"])
+        assertEquals("no", opts["tls-verify"])
+        assertEquals("no", opts["load-scripts"])
 
-        // profile=fast must precede explicit scaling/gpu-dumb-mode/tone-mapping options
+        // profile=fast must precede explicit scaling/gpu-dumb-mode options
         val keys = opts.keys.toList()
         assertTrue(keys.indexOf("profile") < keys.indexOf("scale"))
         assertTrue(keys.indexOf("profile") < keys.indexOf("gpu-dumb-mode"))
-        assertTrue(keys.indexOf("profile") < keys.indexOf("tone-mapping"))
     }
 
     @Test
@@ -1073,6 +1086,12 @@ class PlaybackLogicUnitTest {
         val flushed = sc.popPendingFlush(1_200L)
         assertTrue(flushed.dispatchNow)
         assertEquals(60_000L, flushed.targetMs)
+
+        // Cooldown is 85ms and stale-pos lock expires at 220ms
+        val afterLock = sc.requestSeek(75_000L, 120_000L, 2_000L, false)
+        assertTrue(afterLock.dispatchNow)
+        assertTrue(sc.shouldIgnoreTimeChanged(10_000L, 2_150L))
+        assertFalse(sc.shouldIgnoreTimeChanged(10_000L, 2_250L))
     }
 }
 

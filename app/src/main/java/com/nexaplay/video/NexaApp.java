@@ -32,6 +32,7 @@ public class NexaApp extends Application {
         super.onCreate();
         androidx.appcompat.app.AppCompatDelegate.setDefaultNightMode(new PrefsManager(this).getAppCompatNightMode());
         com.nexaplay.video.data.ZynkMediaRepository.getInstance(this).warmupAsync();
+        NexaPlaybackEngineHolder.prewarmAssetsAsync(this);
         MainActivity.preloadLibraryCacheAsync(this);
 
         registerActivityLifecycleCallbacks(new ActivityLifecycleCallbacks() {

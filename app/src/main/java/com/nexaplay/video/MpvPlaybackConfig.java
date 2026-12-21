@@ -8,6 +8,7 @@ import androidx.annotation.Nullable;
 import is.xyz.mpv.MPVNode;
 import java.io.File;
 import java.util.LinkedHashMap;
+import java.util.Locale;
 import java.util.Map;
 
 /**
@@ -177,7 +178,7 @@ public final class MpvPlaybackConfig {
 
     public static final String AUDIO_BUFFER_LOW_LATENCY = "0.05"; // 50 ms
     public static final String AUDIO_BUFFER_ULTRA_LOW = "0.03";   // 30 ms
-    public static final String AUDIO_BUFFER_BALANCED = "0.15";    // 150 ms
+    public static final String AUDIO_BUFFER_BALANCED = "0.15";    // 150 ms (exact Neo-x default)
 
     @NonNull
     public static Map<String, String> buildOptions(@NonNull Context context, @NonNull PrefsManager prefs) {
@@ -218,19 +219,39 @@ public final class MpvPlaybackConfig {
     public static Map<String, String> buildHdrToneMappingOptions(boolean hdrToneMapping) {
         LinkedHashMap<String, String> opts = new LinkedHashMap<>();
         if (hdrToneMapping) {
-            // Disable gpu-dumb-mode so OpenGL ES shader pipeline handles 10-bit & HDR tone-mapping
+            // Keep OpenGL ES shader pipeline active with lightweight Mobius curve to avoid startup shader stalls
             opts.put("gpu-dumb-mode", "no");
-            opts.put("tone-mapping", "bt.2390");
+            opts.put("tone-mapping", "mobius");
             // Keep compute peak off for stable, flicker-free mobile OpenGL ES performance
             opts.put("hdr-compute-peak", "no");
-            opts.put("target-colorspace-hint", "yes");
-            opts.put("gamut-mapping-mode", "perceptual");
-            opts.put("dither-depth", "auto");
-            opts.put("fbo-format", "auto");
+            // Avoid SurfaceFlinger color-space reconfiguration stalls at startup and EGL context loss on resume
+            opts.put("target-colorspace-hint", "no");
+            opts.put("dither-depth", "no");
         } else {
             opts.put("gpu-dumb-mode", "yes");
         }
         return opts;
+    }
+
+    @NonNull
+    public static String normalizeSubCodepage(@Nullable String subCodepage) {
+        if (subCodepage == null || subCodepage.trim().isEmpty()) {
+            return "utf-8";
+        }
+        String norm = subCodepage.trim().toLowerCase(Locale.US);
+        switch (norm) {
+            case "utf8":
+            case "utf-8":
+                return "utf-8";
+            case "iso-8859-1":
+            case "latin1":
+                return "iso-8859-1";
+            case "windows-1256":
+            case "cp1256":
+                return "cp1256";
+            default:
+                return norm;
+        }
     }
 
     @NonNull
@@ -246,8 +267,8 @@ public final class MpvPlaybackConfig {
         return buildOptions(
                 decoderMode,
                 audioOutputMode,
-                0,
-                true,
+                2,
+                false,
                 pitchPreserve,
                 swAudioDecoder,
                 subAutoLoad,
@@ -279,12 +300,16 @@ public final class MpvPlaybackConfig {
         opts.put("input-vo-keyboard", "no");
         opts.put("force-window", "no");
 
-        // Apply profile=fast before explicit GPU/HDR options so explicit settings always win
+        // Apply profile=fast before explicit GPU/OpenGL options so explicit Neo-x tuning always wins
         opts.put("profile", "fast");
         opts.put("vo", "gpu");
         opts.put("gpu-context", "android");
+        opts.put("gpu-api", "opengl");
         opts.put("opengl-es", "yes");
+        opts.put("gpu-sw", "yes");
+        opts.put("gpu-debug", "no");
         opts.putAll(buildHdrToneMappingOptions(hdrToneMapping));
+        opts.put("opengl-pbo", "no");
         opts.put("interpolation", "no");
         opts.put("scale", "bilinear");
         opts.put("cscale", "bilinear");
@@ -297,7 +322,7 @@ public final class MpvPlaybackConfig {
             opts.put("gpu-shader-cache-dir", shaderCacheDirPath);
         }
 
-        // Decoder & multi-threaded software fallback pipeline (HW / HW+ / FFmpeg SW)
+        // Decoder & multi-threaded software fallback pipeline (exact Neo-x tuning)
         opts.put("hwdec", MediaProbeHelper.mpvHwdecValue(decoderMode));
         opts.put("hwdec-codecs", "all");
         opts.put("hwdec-software-fallback", "yes");
@@ -310,11 +335,8 @@ public final class MpvPlaybackConfig {
         opts.put("hr-seek", "no");
         opts.put("hr-seek-framedrop", "yes");
 
-        // Low-latency AudioTrack / OpenSL ES output
+        // AudioTrack / OpenSL ES output (exact Neo-x tuning)
         opts.put("ao", mpvAudioOutputValue(audioOutputMode));
-        opts.put("audio-channels", "auto-safe");
-        opts.put("audio-stream-silence", "no");
-        opts.put("audio-wait-open", "0");
         opts.put("audio-buffer", mpvAudioBufferValue(audioBufferMode));
         opts.put("audio-pitch-correction", pitchPreserve ? "yes" : "no");
         opts.put("volume-max", "200");
@@ -322,7 +344,7 @@ public final class MpvPlaybackConfig {
             opts.put("ad-lavc-threads", "0");
         }
 
-        // Buffering & demuxer cache (RAM-capped on low-memory devices)
+        // Buffering & demuxer cache (Neo-x defaults on standard RAM devices)
         opts.put("cache", "yes");
         opts.put("demuxer-seekable-cache", "yes");
         opts.put("demuxer-readahead-secs", String.valueOf(cacheProfile.demuxerReadaheadSecs));
@@ -340,7 +362,11 @@ public final class MpvPlaybackConfig {
         opts.put("sub-visibility", "no");
         opts.put("secondary-sid", "no");
         opts.put("sub-ass", "yes");
-        opts.put("sub-codepage", (subCodepage != null && !subCodepage.isEmpty()) ? subCodepage : "UTF-8");
+        opts.put("sub-codepage", normalizeSubCodepage(subCodepage));
+
+        // Neo-x stream/script hygiene
+        opts.put("tls-verify", "no");
+        opts.put("load-scripts", "no");
 
         return opts;
     }

@@ -284,9 +284,9 @@ public class SettingsActivity extends AppCompatActivity {
         addH("Audio & Decoder");
         addC(R.drawable.ic_decoder, "Default decoder", new String[]{"Auto (HW + auto SW fallback)", "HW (MediaCodec)", "HW+ (MediaCodec Copy)", "SW (FFmpeg Software)"}, prefs.getDecoderMode(), i -> prefs.setDecoderMode(i));
         addS(R.drawable.ic_decoder, "Auto HW-to-SW fallback", "Recover automatically if hardware decoder drops frames", prefs.isAutoHwToSwFallback(), v -> prefs.raw().edit().putBoolean("auto_hw_sw_fallback", v).apply());
-        addS(R.drawable.ic_decoder, "10-bit / HDR tone-mapping", "OpenGL ES BT.2390 tone-mapping for HDR videos", prefs.isHdrToneMappingEnabled(), v -> prefs.setHdrToneMappingEnabled(v));
+        addS(R.drawable.ic_decoder, "10-bit / HDR tone-mapping", "Off by default for fast GPU startup (Mobius when enabled)", prefs.isHdrToneMappingEnabled(), v -> prefs.setHdrToneMappingEnabled(v));
         addC(R.drawable.ic_volume, "Audio output engine", new String[]{"Auto (AudioTrack + OpenSL ES)", "OpenSL ES (Low Latency)", "AudioTrack Direct"}, prefs.getAudioOutputMode(), i -> prefs.setAudioOutputMode(i));
-        addC(R.drawable.ic_volume, "Audio buffer latency", new String[]{"Low Latency (50 ms)", "Ultra-Low (30 ms)", "Balanced (150 ms)"}, prefs.getAudioBufferMode(), i -> prefs.setAudioBufferMode(i));
+        addC(R.drawable.ic_volume, "Audio buffer latency", new String[]{"Low Latency (50 ms)", "Ultra-Low (30 ms)", "Balanced (150 ms, Default)"}, prefs.getAudioBufferMode(), i -> prefs.setAudioBufferMode(i));
         addS(R.drawable.ic_equalizer, "Anti-pop startup fade-in", "Smooth fade to eliminate playback and seek click", prefs.isStartupFadeEnabled(), v -> prefs.setStartupFadeEnabled(v));
         int[] fadeDurations = {120, 280, 450, 650};
         String[] fadeLabels = {"Fast (120 ms)", "Balanced (280 ms)", "Smooth (450 ms)", "Cinema (650 ms)"};
