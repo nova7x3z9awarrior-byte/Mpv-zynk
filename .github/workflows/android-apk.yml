@@ -51,7 +51,7 @@ jobs:
         run: >-
           keytool -genkeypair -v -keystore my-upload-key.jks
           -storepass "${{ github.run_id }}-zynk-store"
-          -alias upload -keypass "${{ github.run_id }}-zynk-key"
+          -alias upload -keypass "${{ github.run_id }}-zynk-store"
           -keyalg RSA -keysize 2048 -validity 10000
           -dname "CN=Zynk Player,O=Zynk,C=US"
 
@@ -60,7 +60,7 @@ jobs:
         env:
           KEYSTORE_PATH: ${{ github.workspace }}/my-upload-key.jks
           STORE_PASSWORD: ${{ github.run_id }}-zynk-store
-          KEY_PASSWORD: ${{ github.run_id }}-zynk-key
+          KEY_PASSWORD: ${{ github.run_id }}-zynk-store
         run: ./gradlew --no-daemon :app:assembleRelease --stacktrace
 
       - name: Upload release APK artifact
