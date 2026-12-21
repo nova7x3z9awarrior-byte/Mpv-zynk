@@ -5,10 +5,13 @@ import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.app.Service;
+import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
+import android.content.IntentFilter;
 import android.content.pm.ServiceInfo;
 import android.graphics.drawable.Icon;
+import android.media.AudioManager;
 import android.os.Build;
 import android.os.IBinder;
 import androidx.annotation.Nullable;
@@ -49,10 +52,33 @@ public class NexaPlaybackService extends Service {
         } catch (Exception ignored) {}
     }
 
+    private boolean noisyReceiverRegistered = false;
+    private final BroadcastReceiver noisyReceiver = new BroadcastReceiver() {
+        @Override
+        public void onReceive(Context context, Intent intent) {
+            if (intent == null || !AudioManager.ACTION_AUDIO_BECOMING_NOISY.equals(intent.getAction())) return;
+            NexaPlaybackEngineHolder holder = NexaPlaybackEngineHolder.get();
+            if (holder.attachedCallbacks != null && holder.activityInForeground) return;
+            if (new PrefsManager(context.getApplicationContext()).isPauseOnNoisy()) {
+                holder.pauseForNoisyAudio(context.getApplicationContext());
+            }
+        }
+    };
+
     @Override
     public void onCreate() {
         super.onCreate();
         ensureNotificationChannel();
+        if (!noisyReceiverRegistered) {
+            try {
+                ContextCompat.registerReceiver(
+                        this,
+                        noisyReceiver,
+                        new IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY),
+                        ContextCompat.RECEIVER_NOT_EXPORTED);
+                noisyReceiverRegistered = true;
+            } catch (Exception ignored) {}
+        }
     }
 
     @Override
@@ -112,6 +138,10 @@ public class NexaPlaybackService extends Service {
     @Override
     public void onDestroy() {
         super.onDestroy();
+        if (noisyReceiverRegistered) {
+            try { unregisterReceiver(noisyReceiver); } catch (Exception ignored) {}
+            noisyReceiverRegistered = false;
+        }
         NexaPlaybackEngineHolder.get().bgServiceActive = false;
     }
 

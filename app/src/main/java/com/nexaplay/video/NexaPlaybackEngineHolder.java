@@ -160,7 +160,9 @@ public final class NexaPlaybackEngineHolder {
     @Nullable private MPV.EventObserver headlessObserver;
 
     public String lastAppliedAf = "";
-    public String lastAppliedVo = "gpu";
+    public String lastAppliedVo = "null";
+    @Nullable public Boolean lastAppliedHdrToneMapping;
+    public int lastAppliedAudioBufferMode = -1;
 
     public static String mpvAudioOutputValue(int audioOutMode) {
         return MpvPlaybackConfig.mpvAudioOutputValue(audioOutMode);
@@ -169,7 +171,7 @@ public final class NexaPlaybackEngineHolder {
     @Nullable
     public String refreshHwdecCurrent() {
         MPV instance = mpv;
-        if (instance == null || !mpvInitialized) return hwdecCurrent;
+        if (instance == null || !mpvInitialized || !instance.isInitialized()) return hwdecCurrent;
         try {
             String live = instance.getPropertyString("hwdec-current");
             if (live != null) {
@@ -208,18 +210,43 @@ public final class NexaPlaybackEngineHolder {
 
             mpv = instance;
             mpvInitialized = instance.isInitialized();
-            lastAppliedVo = "gpu";
-            return instance;
+            surfaceAttached = false;
+            lastAppliedVo = "null";
+            lastAppliedHdrToneMapping = prefs.isHdrToneMappingEnabled();
+            lastAppliedAudioBufferMode = prefs.getAudioBufferMode();
+            return mpvInitialized ? instance : null;
         } catch (Throwable t) {
             mpv = null;
             mpvInitialized = false;
+            surfaceAttached = false;
+            lastAppliedVo = "null";
             return null;
         }
     }
 
+    public void applyRuntimeHdrAndAudioOptions(@Nullable PrefsManager prefs) {
+        MPV instance = mpv;
+        if (instance == null || !mpvInitialized || !instance.isInitialized() || prefs == null) return;
+        try {
+            boolean wantHdr = prefs.isHdrToneMappingEnabled();
+            if (lastAppliedHdrToneMapping == null || lastAppliedHdrToneMapping != wantHdr) {
+                Map<String, String> hdrOpts = MpvPlaybackConfig.buildHdrToneMappingOptions(wantHdr);
+                for (Map.Entry<String, String> e : hdrOpts.entrySet()) {
+                    instance.setPropertyString(e.getKey(), e.getValue());
+                }
+                lastAppliedHdrToneMapping = wantHdr;
+            }
+            int wantBufMode = prefs.getAudioBufferMode();
+            if (lastAppliedAudioBufferMode != wantBufMode) {
+                instance.setPropertyString("audio-buffer", MpvPlaybackConfig.mpvAudioBufferValue(wantBufMode));
+                lastAppliedAudioBufferMode = wantBufMode;
+            }
+        } catch (Throwable ignored) {}
+    }
+
     public static List<MpvTrack> parseTrackList(@Nullable MPV instance, @Nullable String wantType) {
         ArrayList<MpvTrack> out = new ArrayList<>();
-        if (instance == null) return out;
+        if (instance == null || !instance.isInitialized()) return out;
         try {
             String json = instance.getPropertyString("track-list");
             if (json == null || json.isEmpty()) return out;
@@ -304,7 +331,7 @@ public final class NexaPlaybackEngineHolder {
 
     public void applyAudioFilter(@Nullable PrefsManager prefs) {
         MPV instance = mpv;
-        if (instance == null || prefs == null) return;
+        if (instance == null || !mpvInitialized || !instance.isInitialized() || prefs == null) return;
         try {
             int preset = prefs.getEqPresetIndex();
             eqPresetIndex = preset;
@@ -530,6 +557,21 @@ public final class NexaPlaybackEngineHolder {
         NexaPlaybackService.updateIfRunning(context);
     }
 
+    public void pauseForNoisyAudio(@Nullable Context context) {
+        if (context != null) appContext = context.getApplicationContext();
+        MPV instance = mpv;
+        if (instance == null || !mpvInitialized || !instance.isInitialized()) return;
+        if (!isPlaybackRunning()) return;
+        isPausedByUser = true;
+        try { instance.setPropertyBoolean("pause", true); } catch (Throwable ignored) {}
+        if (context != null) {
+            abandonAudioFocusCompat(context);
+            savePositionIfPossible(context);
+            NexaPlaybackService.updateIfRunning(context);
+        }
+        updateSessionState(PlaybackState.STATE_PAUSED);
+    }
+
     public void handleNextFromService(Context context) {
         AttachedPlayerCallbacks cb = attachedCallbacks;
         if (cb != null) {
@@ -740,24 +782,26 @@ public final class NexaPlaybackEngineHolder {
         headlessMode = false;
         mainHandler.removeCallbacksAndMessages(null);
         MPV instance = mpv;
+        mpv = null;
+        mpvInitialized = false;
         if (instance != null) {
             if (headlessObserver != null) {
                 try { instance.removeObserver(headlessObserver); } catch (Throwable ignored) {}
             }
-            try { instance.setPropertyDouble("volume", 0.0); } catch (Throwable ignored) {}
-            try { instance.command(new String[]{"stop"}); } catch (Throwable ignored) {}
-            if (surfaceAttached) {
-                try {
-                    instance.setPropertyString("vo", "null");
-                    instance.setPropertyString("force-window", "no");
-                    instance.detachSurface();
-                } catch (Throwable ignored) {}
-                surfaceAttached = false;
+            if (instance.isInitialized()) {
+                try { instance.setPropertyDouble("volume", 0.0); } catch (Throwable ignored) {}
+                try { instance.command(new String[]{"stop"}); } catch (Throwable ignored) {}
+                if (surfaceAttached) {
+                    try {
+                        instance.setPropertyString("vo", "null");
+                        instance.setPropertyString("force-window", "no");
+                        instance.detachSurface();
+                    } catch (Throwable ignored) {}
+                }
             }
             try { instance.close(); } catch (Throwable ignored) {}
-            mpv = null;
         }
-        mpvInitialized = false;
+        surfaceAttached = false;
         hasActiveSession = false;
         activeIsVaultItem = false;
         activePlayPath = null;
@@ -767,7 +811,9 @@ public final class NexaPlaybackEngineHolder {
         usingExternalSubtitle = false;
         hwdecCurrent = null;
         lastAppliedAf = "";
-        lastAppliedVo = "gpu";
+        lastAppliedVo = "null";
+        lastAppliedHdrToneMapping = null;
+        lastAppliedAudioBufferMode = -1;
         lastPosMs = 0L;
         cleanupTempFiles();
     }

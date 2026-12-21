@@ -175,11 +175,17 @@ public final class MpvPlaybackConfig {
         return "";
     }
 
+    public static final String AUDIO_BUFFER_LOW_LATENCY = "0.05"; // 50 ms
+    public static final String AUDIO_BUFFER_ULTRA_LOW = "0.03";   // 30 ms
+    public static final String AUDIO_BUFFER_BALANCED = "0.15";    // 150 ms
+
     @NonNull
     public static Map<String, String> buildOptions(@NonNull Context context, @NonNull PrefsManager prefs) {
         return buildOptions(
                 prefs.getDecoderMode(),
                 prefs.getAudioOutputMode(),
+                prefs.getAudioBufferMode(),
+                prefs.isHdrToneMappingEnabled(),
                 prefs.isPitchPreserveSpeed(),
                 prefs.isSwAudioDecoder(),
                 prefs.isSubAutoLoad(),
@@ -199,9 +205,63 @@ public final class MpvPlaybackConfig {
     }
 
     @NonNull
+    public static String mpvAudioBufferValue(int audioBufferMode) {
+        switch (audioBufferMode) {
+            case 1: return AUDIO_BUFFER_ULTRA_LOW;
+            case 2: return AUDIO_BUFFER_BALANCED;
+            case 0:
+            default: return AUDIO_BUFFER_LOW_LATENCY;
+        }
+    }
+
+    @NonNull
+    public static Map<String, String> buildHdrToneMappingOptions(boolean hdrToneMapping) {
+        LinkedHashMap<String, String> opts = new LinkedHashMap<>();
+        if (hdrToneMapping) {
+            // Disable gpu-dumb-mode so OpenGL ES shader pipeline handles 10-bit & HDR tone-mapping
+            opts.put("gpu-dumb-mode", "no");
+            opts.put("tone-mapping", "bt.2390");
+            // Keep compute peak off for stable, flicker-free mobile OpenGL ES performance
+            opts.put("hdr-compute-peak", "no");
+            opts.put("target-colorspace-hint", "yes");
+            opts.put("gamut-mapping-mode", "perceptual");
+            opts.put("dither-depth", "auto");
+            opts.put("fbo-format", "auto");
+        } else {
+            opts.put("gpu-dumb-mode", "yes");
+        }
+        return opts;
+    }
+
+    @NonNull
     public static Map<String, String> buildOptions(
             int decoderMode,
             int audioOutputMode,
+            boolean pitchPreserve,
+            boolean swAudioDecoder,
+            boolean subAutoLoad,
+            @Nullable String subCodepage,
+            @NonNull CacheProfile cacheProfile,
+            @Nullable String shaderCacheDirPath) {
+        return buildOptions(
+                decoderMode,
+                audioOutputMode,
+                0,
+                true,
+                pitchPreserve,
+                swAudioDecoder,
+                subAutoLoad,
+                subCodepage,
+                cacheProfile,
+                shaderCacheDirPath);
+    }
+
+    @NonNull
+    public static Map<String, String> buildOptions(
+            int decoderMode,
+            int audioOutputMode,
+            int audioBufferMode,
+            boolean hdrToneMapping,
             boolean pitchPreserve,
             boolean swAudioDecoder,
             boolean subAutoLoad,
@@ -217,14 +277,14 @@ public final class MpvPlaybackConfig {
         opts.put("osd-level", "0");
         opts.put("input-default-bindings", "no");
         opts.put("input-vo-keyboard", "no");
-        opts.put("force-window", "yes");
+        opts.put("force-window", "no");
 
-        // Apply profile=fast before explicit Neo-X GPU options so explicit settings always win
+        // Apply profile=fast before explicit GPU/HDR options so explicit settings always win
         opts.put("profile", "fast");
         opts.put("vo", "gpu");
         opts.put("gpu-context", "android");
         opts.put("opengl-es", "yes");
-        opts.put("gpu-dumb-mode", "yes");
+        opts.putAll(buildHdrToneMappingOptions(hdrToneMapping));
         opts.put("interpolation", "no");
         opts.put("scale", "bilinear");
         opts.put("cscale", "bilinear");
@@ -237,7 +297,7 @@ public final class MpvPlaybackConfig {
             opts.put("gpu-shader-cache-dir", shaderCacheDirPath);
         }
 
-        // Neo-X decoder & software fallback pipeline (MediaCodec default + FFmpeg SW fallback)
+        // Decoder & multi-threaded software fallback pipeline (HW / HW+ / FFmpeg SW)
         opts.put("hwdec", MediaProbeHelper.mpvHwdecValue(decoderMode));
         opts.put("hwdec-codecs", "all");
         opts.put("hwdec-software-fallback", "yes");
@@ -246,30 +306,30 @@ public final class MpvPlaybackConfig {
         opts.put("vd-lavc-framedrop", "nonref");
         opts.put("vd-lavc-skiploopfilter", "nonref");
 
-        // Neo-X seeking
+        // Fast seeking
         opts.put("hr-seek", "no");
         opts.put("hr-seek-framedrop", "yes");
 
-        // Neo-X audio output
+        // Low-latency AudioTrack / OpenSL ES output
         opts.put("ao", mpvAudioOutputValue(audioOutputMode));
-        opts.put("audio-channels", "stereo");
+        opts.put("audio-channels", "auto-safe");
         opts.put("audio-stream-silence", "no");
         opts.put("audio-wait-open", "0");
-        opts.put("audio-buffer", "0.15");
+        opts.put("audio-buffer", mpvAudioBufferValue(audioBufferMode));
         opts.put("audio-pitch-correction", pitchPreserve ? "yes" : "no");
         opts.put("volume-max", "200");
         if (swAudioDecoder) {
             opts.put("ad-lavc-threads", "0");
         }
 
-        // Neo-X buffering & demuxer cache (RAM-capped on low-memory devices)
+        // Buffering & demuxer cache (RAM-capped on low-memory devices)
         opts.put("cache", "yes");
         opts.put("demuxer-seekable-cache", "yes");
         opts.put("demuxer-readahead-secs", String.valueOf(cacheProfile.demuxerReadaheadSecs));
         opts.put("demuxer-max-bytes", String.valueOf(cacheProfile.demuxerMaxBytes));
         opts.put("demuxer-max-back-bytes", String.valueOf(cacheProfile.demuxerMaxBackBytes));
 
-        // Neo-X lifecycle & subtitle defaults
+        // Lifecycle & subtitle defaults (.srt / .ass / .vtt via libass)
         opts.put("keep-open", "yes");
         opts.put("save-position-on-quit", "no");
         opts.put("sub-auto", subAutoLoad ? "fuzzy" : "no");

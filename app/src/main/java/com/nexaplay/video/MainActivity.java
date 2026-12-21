@@ -170,6 +170,13 @@ public class MainActivity extends AppCompatActivity {
     private final ArrayList<File> pendingDeleteFolderDirs = new ArrayList<>();
     private final ArrayList<VideoItem> pendingDeleteMediaItems = new ArrayList<>();
     private int pendingDeleteQConfirmed = 0;
+    private final ArrayDeque<PendingIntent> pendingTransferDeleteQQueue = new ArrayDeque<>();
+    private final ArrayList<String> pendingTransferDeletePaths = new ArrayList<>();
+    private final ArrayList<File> pendingTransferDeleteDirs = new ArrayList<>();
+    private int pendingTransferImmediateCount = 0;
+    private int pendingTransferPendingCount = 0;
+    private int pendingTransferFailedCount = 0;
+    private int pendingTransferQConfirmed = 0;
     private FolderItem openFolder = null;
     private boolean resumeFabHiddenByScroll = false;
     private int category = 0, navMode = 0, sortMode = 0;
@@ -239,6 +246,47 @@ public class MainActivity extends AppCompatActivity {
                     Toast.makeText(MainActivity.this,
                             immediateOk > 0 ? (immediateOk + " moved, remaining cancelled") : "Cancelled — original files kept",
                             Toast.LENGTH_SHORT).show();
+                }
+            });
+
+    private final ActivityResultLauncher<IntentSenderRequest> transferMoveDeleteLauncher =
+            registerForActivityResult(new ActivityResultContracts.StartIntentSenderForResult(), result -> {
+                if (!pendingTransferDeleteQQueue.isEmpty()) {
+                    pendingTransferDeleteQQueue.pollFirst();
+                    if (result != null && result.getResultCode() == RESULT_OK) {
+                        pendingTransferQConfirmed++;
+                    }
+                    launchNextAndroid10TransferDelete();
+                    return;
+                }
+                int immediateOk = pendingTransferImmediateCount;
+                int pendingCount = pendingTransferPendingCount;
+                int failedCount = pendingTransferFailedCount;
+                boolean approved = result != null && result.getResultCode() == RESULT_OK;
+                pendingTransferImmediateCount = 0;
+                pendingTransferPendingCount = 0;
+                pendingTransferFailedCount = 0;
+                if (approved) {
+                    finalizePostTransferCleanupAsync();
+                    closeDestinationPicker();
+                    clearSelections();
+                    int totalMoved = immediateOk + pendingCount;
+                    String msg = "Moved " + totalMoved + (totalMoved == 1 ? " item" : " items");
+                    if (failedCount > 0) msg += " (" + failedCount + " failed)";
+                    Toast.makeText(this, msg, Toast.LENGTH_SHORT).show();
+                    markLibraryDirty();
+                    loadVideos(false);
+                } else {
+                    pendingTransferDeletePaths.clear();
+                    pendingTransferDeleteDirs.clear();
+                    closeDestinationPicker();
+                    clearSelections();
+                    int totalCopied = immediateOk + pendingCount;
+                    Toast.makeText(this,
+                            "Copied " + totalCopied + (totalCopied == 1 ? " item" : " items") + " — original files kept",
+                            Toast.LENGTH_LONG).show();
+                    markLibraryDirty();
+                    loadVideos(false);
                 }
             });
 
@@ -1766,7 +1814,10 @@ public class MainActivity extends AppCompatActivity {
             }
         } else {
             try {
-                ActivityCompat.requestPermissions(this, new String[]{Manifest.permission.READ_EXTERNAL_STORAGE}, 101);
+                ActivityCompat.requestPermissions(
+                        this,
+                        new String[]{Manifest.permission.READ_EXTERNAL_STORAGE, Manifest.permission.WRITE_EXTERNAL_STORAGE},
+                        101);
             } catch (Exception e) {
                 NexaApp.clearBackgroundLockSuppression();
                 Toast.makeText(this, "Cannot request storage permission", Toast.LENGTH_SHORT).show();
@@ -3014,8 +3065,15 @@ public class MainActivity extends AppCompatActivity {
                         currentPickerDir = target;
                         renderPickerDirectory();
                         Toast.makeText(this, "Created " + clean, Toast.LENGTH_SHORT).show();
+                    } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
+                            && FileManagerHelper.isMediaStoreDirectory(target, null)) {
+                        currentPickerDir = target;
+                        renderPickerDirectory();
+                        Toast.makeText(this, "Folder \"" + clean + "\" will be created when transferring", Toast.LENGTH_SHORT).show();
                     } else {
-                        Toast.makeText(this, "Could not create folder here", Toast.LENGTH_SHORT).show();
+                        showTransferAllFilesAccessDialog(
+                                "All Files Access is required to create folders inside \""
+                                        + currentPickerDir.getName() + "\".");
                     }
                 })
                 .setNegativeButton("Cancel", null));
@@ -3026,6 +3084,18 @@ public class MainActivity extends AppCompatActivity {
         ArrayList<FolderItem> selFolders = getSelectedFolders();
         ArrayList<VideoItem> selVideos = selFolders.isEmpty() ? getSelectedTargetVideos() : new ArrayList<>();
         if (selFolders.isEmpty() && selVideos.isEmpty()) return;
+
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q
+                && ContextCompat.checkSelfPermission(this, Manifest.permission.WRITE_EXTERNAL_STORAGE)
+                != PackageManager.PERMISSION_GRANTED) {
+            NexaApp.suppressNextBackgroundLock();
+            ActivityCompat.requestPermissions(
+                    this,
+                    new String[]{Manifest.permission.READ_EXTERNAL_STORAGE, Manifest.permission.WRITE_EXTERNAL_STORAGE},
+                    103);
+            Toast.makeText(this, "Allow storage permission, then try again", Toast.LENGTH_SHORT).show();
+            return;
+        }
 
         final File destDir = currentPickerDir;
         final boolean move = pickerMoveMode;
@@ -3038,18 +3108,182 @@ public class MainActivity extends AppCompatActivity {
             mainHandler.post(() -> {
                 if (isFinishing() || isDestroyed()) return;
                 if (waitDlg.isShowing()) waitDlg.dismiss();
-                if (res.succeeded > 0) {
+                if (!res.pendingDeleteUris.isEmpty()) {
+                    requestTransferMoveSourceDelete(res);
+                } else if (res.succeeded > 0) {
                     closeDestinationPicker();
                     clearSelections();
                     String msg = (move ? "Moved " : "Copied ") + res.succeeded + (res.succeeded == 1 ? " item" : " items");
-                    if (res.failed > 0) msg += " (" + res.failed + " failed)";
-                    Toast.makeText(this, msg, Toast.LENGTH_SHORT).show();
+                    if (res.failed > 0) {
+                        msg += " (" + res.failed + " failed)";
+                        if (res.lastError != null && !res.lastError.isEmpty()) {
+                            msg += ": " + res.lastError;
+                        }
+                    }
+                    Toast.makeText(this, msg, res.failed > 0 ? Toast.LENGTH_LONG : Toast.LENGTH_SHORT).show();
                     markLibraryDirty();
                     loadVideos(false);
+                } else if (res.needsAllFilesAccess) {
+                    String reason = res.lastError != null && !res.lastError.isEmpty()
+                            ? res.lastError
+                            : ("All Files Access is required to " + (move ? "move" : "copy") + " to \"" + destDir.getName() + "\".");
+                    showTransferAllFilesAccessDialog(reason);
                 } else {
-                    Toast.makeText(this, (move ? "Move" : "Copy") + " failed under Android scoped storage", Toast.LENGTH_SHORT).show();
+                    String err = res.lastError != null && !res.lastError.isEmpty()
+                            ? res.lastError
+                            : ((move ? "Move" : "Copy") + " failed");
+                    Toast.makeText(this, err, Toast.LENGTH_LONG).show();
                 }
             });
+        });
+    }
+
+    private void showTransferAllFilesAccessDialog(String message) {
+        if (isFinishing() || isDestroyed()) return;
+        boolean canGrantAllFiles = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
+                && !Environment.isExternalStorageManager();
+        AlertDialog.Builder b = UiHelper.dialogBuilder(this)
+                .setTitle("Folder Access Needed")
+                .setMessage(message);
+        if (canGrantAllFiles) {
+            b.setPositiveButton("Open Settings", (d, w) -> launchAllFilesAccessSettings())
+                    .setNegativeButton("Cancel", null);
+        } else {
+            b.setPositiveButton("OK", null);
+        }
+        UiHelper.showDialog(b);
+    }
+
+    private void requestTransferMoveSourceDelete(FileManagerHelper.BatchOpResult res) {
+        ArrayList<Uri> mediaUris = new ArrayList<>();
+        for (Uri u : res.pendingDeleteUris) {
+            if (u != null && "media".equals(u.getAuthority())) {
+                mediaUris.add(u);
+            }
+        }
+        pendingTransferDeletePaths.clear();
+        pendingTransferDeletePaths.addAll(res.pendingDeletePaths);
+        pendingTransferDeleteDirs.clear();
+        pendingTransferDeleteDirs.addAll(res.pendingDeleteDirs);
+        pendingTransferImmediateCount = res.succeeded;
+        pendingTransferPendingCount = mediaUris.size();
+        pendingTransferFailedCount = res.failed;
+        pendingTransferQConfirmed = 0;
+
+        if (mediaUris.isEmpty()) {
+            closeDestinationPicker();
+            clearSelections();
+            Toast.makeText(this, "Copied to destination — original files kept", Toast.LENGTH_LONG).show();
+            markLibraryDirty();
+            loadVideos(false);
+            return;
+        }
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            try {
+                PendingIntent pi = MediaStore.createDeleteRequest(getContentResolver(), mediaUris);
+                NexaApp.suppressNextBackgroundLock();
+                transferMoveDeleteLauncher.launch(new IntentSenderRequest.Builder(pi.getIntentSender()).build());
+                return;
+            } catch (Exception ignored) {
+                NexaApp.clearBackgroundLockSuppression();
+            }
+        } else if (Build.VERSION.SDK_INT == Build.VERSION_CODES.Q) {
+            scanExec.execute(() -> {
+                ArrayList<PendingIntent> intents = new ArrayList<>();
+                int directOk = 0;
+                for (Uri uri : mediaUris) {
+                    try {
+                        if (getContentResolver().delete(uri, null, null) > 0) directOk++;
+                    } catch (SecurityException se) {
+                        if (se instanceof RecoverableSecurityException) {
+                            PendingIntent pi = ((RecoverableSecurityException) se).getUserAction().getActionIntent();
+                            if (pi != null) intents.add(pi);
+                        }
+                    } catch (Exception ignored) {}
+                }
+                final int okNow = directOk;
+                mainHandler.post(() -> {
+                    if (isFinishing() || isDestroyed()) return;
+                    if (!intents.isEmpty()) {
+                        pendingTransferDeleteQQueue.clear();
+                        pendingTransferDeleteQQueue.addAll(intents);
+                        pendingTransferQConfirmed = okNow;
+                        launchNextAndroid10TransferDelete();
+                    } else {
+                        pendingTransferQConfirmed = okNow;
+                        finishAndroid10TransferDelete();
+                    }
+                });
+            });
+            return;
+        }
+
+        closeDestinationPicker();
+        clearSelections();
+        Toast.makeText(this, "Copied to destination — grant All Files Access to remove originals", Toast.LENGTH_LONG).show();
+        markLibraryDirty();
+        loadVideos(false);
+    }
+
+    private void launchNextAndroid10TransferDelete() {
+        while (!pendingTransferDeleteQQueue.isEmpty()) {
+            PendingIntent next = pendingTransferDeleteQQueue.peekFirst();
+            if (next != null) {
+                try {
+                    NexaApp.suppressNextBackgroundLock();
+                    transferMoveDeleteLauncher.launch(new IntentSenderRequest.Builder(next.getIntentSender()).build());
+                    return;
+                } catch (Exception ignored) {
+                    NexaApp.clearBackgroundLockSuppression();
+                    pendingTransferDeleteQQueue.pollFirst();
+                }
+            } else {
+                pendingTransferDeleteQQueue.pollFirst();
+            }
+        }
+        finishAndroid10TransferDelete();
+    }
+
+    private void finishAndroid10TransferDelete() {
+        int totalMoved = pendingTransferImmediateCount + pendingTransferQConfirmed;
+        int totalCopied = pendingTransferImmediateCount + pendingTransferPendingCount;
+        int failedCount = pendingTransferFailedCount;
+        pendingTransferImmediateCount = 0;
+        pendingTransferPendingCount = 0;
+        pendingTransferFailedCount = 0;
+        pendingTransferQConfirmed = 0;
+        if (totalMoved > 0) {
+            finalizePostTransferCleanupAsync();
+            String msg = "Moved " + totalMoved + (totalMoved == 1 ? " item" : " items");
+            if (failedCount > 0) msg += " (" + failedCount + " failed)";
+            Toast.makeText(this, msg, Toast.LENGTH_SHORT).show();
+        } else {
+            pendingTransferDeletePaths.clear();
+            pendingTransferDeleteDirs.clear();
+            Toast.makeText(this,
+                    "Copied " + totalCopied + (totalCopied == 1 ? " item" : " items") + " — original files kept",
+                    Toast.LENGTH_LONG).show();
+        }
+        closeDestinationPicker();
+        clearSelections();
+        markLibraryDirty();
+        loadVideos(false);
+    }
+
+    private void finalizePostTransferCleanupAsync() {
+        final ArrayList<String> pathsCopy = new ArrayList<>(pendingTransferDeletePaths);
+        final ArrayList<File> dirsCopy = new ArrayList<>(pendingTransferDeleteDirs);
+        pendingTransferDeletePaths.clear();
+        pendingTransferDeleteDirs.clear();
+        if (pathsCopy.isEmpty() && dirsCopy.isEmpty()) return;
+        scanExec.execute(() -> {
+            if (!dirsCopy.isEmpty()) {
+                deleteEmptyDirs(dirsCopy);
+            }
+            if (!pathsCopy.isEmpty()) {
+                FileManagerHelper.scanPathsAsync(this, pathsCopy);
+            }
         });
     }
 

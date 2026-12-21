@@ -201,9 +201,14 @@ public class PrefsManager {
     public boolean isShowPlayerClock() { return p.getBoolean("show_player_clock", true); }
 
     // --- Audio Output & Reliability ---
-    // 0 = Auto (AudioTrack Direct), 1 = OpenSL ES, 2 = AudioTrack Direct
+    // 0 = Auto (AudioTrack + OpenSL ES), 1 = OpenSL ES, 2 = AudioTrack Direct
     public int getAudioOutputMode() { return p.getInt("audio_output_mode", 0); }
     public void setAudioOutputMode(int m) { p.edit().putInt("audio_output_mode", m).apply(); }
+    // 0 = Low Latency (50 ms), 1 = Ultra-Low (30 ms), 2 = Balanced (150 ms)
+    public int getAudioBufferMode() { return p.getInt("audio_buffer_mode", 0); }
+    public void setAudioBufferMode(int m) { p.edit().putInt("audio_buffer_mode", Math.max(0, Math.min(2, m))).apply(); }
+    public boolean isHdrToneMappingEnabled() { return p.getBoolean("hdr_tone_mapping", true); }
+    public void setHdrToneMappingEnabled(boolean v) { p.edit().putBoolean("hdr_tone_mapping", v).apply(); }
     public boolean isStartupFadeEnabled() { return p.getBoolean("startup_fade_in_v2", false); }
     public void setStartupFadeEnabled(boolean v) { p.edit().putBoolean("startup_fade_in_v2", v).apply(); }
     public int getStartupFadeMs() { return p.getInt("startup_fade_ms", 160); }
@@ -985,7 +990,8 @@ public class PrefsManager {
                 "show_player_clock", "sub_auto", "pref_sub_lang", "sub_font", "sub_size",
                 "sub_color", "sub_bg_opacity", "sub_outline", "sub_shadow", "sub_bold",
                 "sub_enc", "sub_margin", "sub_hud_lift_gap", "sub_pos_x_norm", "sub_pos_y_norm",
-                "decoder_mode", "auto_hw_sw_fallback", "audio_output_mode", "startup_fade_in_v2",
+                "decoder_mode", "auto_hw_sw_fallback", "audio_output_mode", "audio_buffer_mode",
+                "hdr_tone_mapping", "startup_fade_in_v2",
                 "startup_fade_ms", "max_vol_limit_v3", "default_vol_boost_v2", "pref_audio_lang",
                 "pause_on_noisy", "audio_focus", "mono_audio", "sleep_action", "swipe_span_sec",
                 "autohide_ms", "vol_side", "bright_side", "v_sens", "pinch_sens",

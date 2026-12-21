@@ -529,12 +529,15 @@ class PlaybackLogicUnitTest {
 
     @Test
     fun universalDecoderFallbackChain_cyclesThroughMpvHwAndSwDecoders() {
-        // Starting on MPV HW falls back to MPV SW -> exhausted (-1)
+        // Starting on MPV HW falls back to MPV HW+ -> MPV SW -> exhausted (-1)
         var mask = 1 shl MediaProbeHelper.SLOT_MPV_HW
         val s1 = MediaProbeHelper.nextFallbackSlot(MediaProbeHelper.SLOT_MPV_HW, mask)
-        assertEquals(MediaProbeHelper.SLOT_MPV_SW, s1)
+        assertEquals(MediaProbeHelper.SLOT_MPV_HW_PLUS, s1)
         mask = mask or (1 shl s1)
-        assertEquals(-1, MediaProbeHelper.nextFallbackSlot(s1, mask))
+        val s2 = MediaProbeHelper.nextFallbackSlot(s1, mask)
+        assertEquals(MediaProbeHelper.SLOT_MPV_SW, s2)
+        mask = mask or (1 shl s2)
+        assertEquals(-1, MediaProbeHelper.nextFallbackSlot(s2, mask))
 
         // Starting on MPV HW+ falls back to MPV SW -> exhausted (-1)
         var hpMask = 1 shl MediaProbeHelper.SLOT_MPV_HW_PLUS
@@ -555,6 +558,24 @@ class PlaybackLogicUnitTest {
         assertEquals(MediaProbeHelper.DECODER_HW_PLUS, MediaProbeHelper.decoderModeFromHwdecCurrent("mediacodec-copy", MediaProbeHelper.DECODER_AUTO))
         assertEquals(MediaProbeHelper.DECODER_HW, MediaProbeHelper.decoderModeFromHwdecCurrent("mediacodec", MediaProbeHelper.DECODER_AUTO))
         assertEquals(MediaProbeHelper.DECODER_SW, MediaProbeHelper.decoderModeFromHwdecCurrent("", MediaProbeHelper.DECODER_SW))
+
+        // Verify HDR diagnostics wording reflects the toggle state
+        val demoItem = VideoItem().apply {
+            title = "demo.mp4"
+            path = "/storage/emulated/0/Movies/demo.mp4"
+            width = 1920
+            height = 1080
+        }
+        val hdrOnDiag = MediaProbeHelper.buildDiagnosticsText(
+            demoItem, null, null,
+            MediaProbeHelper.DECODER_HW, MediaProbeHelper.DECODER_AUTO, 0, 1.0f, true
+        )
+        assertTrue(hdrOnDiag.contains("BT.2390 HDR tone-mapping"))
+        val hdrOffDiag = MediaProbeHelper.buildDiagnosticsText(
+            demoItem, null, null,
+            MediaProbeHelper.DECODER_HW, MediaProbeHelper.DECODER_AUTO, 0, 1.0f, false
+        )
+        assertTrue(hdrOffDiag.contains("standard SDR / fast mode"))
     }
 
     @Test
@@ -666,6 +687,40 @@ class PlaybackLogicUnitTest {
             assertTrue(File(secondTarget, "renamed_film.srt").exists())
         } finally {
             rootDir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun fileManagerHelper_mediaStoreRelativePathMimeAndErrors() {
+        val fakeRoot = kotlin.io.path.createTempDirectory("zynk_ms_root").toFile()
+        try {
+            assertEquals("Movies/", FileManagerHelper.resolveMediaStoreRelativePath(File(fakeRoot, "Movies"), fakeRoot))
+            assertEquals("Movies/Saved/Clips/", FileManagerHelper.resolveMediaStoreRelativePath(File(fakeRoot, "Movies/Saved/Clips"), fakeRoot))
+            assertEquals("DCIM/Camera/", FileManagerHelper.resolveMediaStoreRelativePath(File(fakeRoot, "dcim/Camera"), fakeRoot))
+            assertEquals("Download/Shows/", FileManagerHelper.resolveMediaStoreRelativePath(File(fakeRoot, "download/Shows"), fakeRoot))
+            assertEquals("Pictures/", FileManagerHelper.resolveMediaStoreRelativePath(File(fakeRoot, "Pictures"), fakeRoot))
+
+            assertEquals(null, FileManagerHelper.resolveMediaStoreRelativePath(fakeRoot, fakeRoot))
+            assertEquals(null, FileManagerHelper.resolveMediaStoreRelativePath(File(fakeRoot, "MyCustomFolder"), fakeRoot))
+            assertEquals(null, FileManagerHelper.resolveMediaStoreRelativePath(File(fakeRoot, "Android/data/com.example"), fakeRoot))
+            assertFalse(FileManagerHelper.isMediaStoreDirectory(File(fakeRoot, "Custom"), fakeRoot))
+            assertTrue(FileManagerHelper.isMediaStoreDirectory(File(fakeRoot, "Movies/NewFolder"), fakeRoot))
+
+            assertEquals("video/mp4", FileManagerHelper.guessVideoMimeType("clip.MP4"))
+            assertEquals("video/x-matroska", FileManagerHelper.guessVideoMimeType("movie.mkv"))
+            assertEquals("video/webm", FileManagerHelper.guessVideoMimeType("sample.webm"))
+            assertEquals("video/quicktime", FileManagerHelper.guessVideoMimeType("vid.mov"))
+            assertEquals("video/x-msvideo", FileManagerHelper.guessVideoMimeType("old.avi"))
+            assertEquals("video/mp2t", FileManagerHelper.guessVideoMimeType("stream.ts"))
+            assertEquals("video/mp4", FileManagerHelper.guessVideoMimeType("noext"))
+
+            assertTrue(FileManagerHelper.isPermissionError(SecurityException("denied")))
+            assertTrue(FileManagerHelper.isPermissionError(java.io.IOException("open failed: EACCES (Permission denied)")))
+            assertFalse(FileManagerHelper.isPermissionError(java.io.IOException("write failed: ENOSPC (No space left on device)")))
+            assertTrue(FileManagerHelper.isNoSpaceError(java.io.IOException("ENOSPC (No space left on device)")))
+            assertFalse(FileManagerHelper.isNoSpaceError(SecurityException("denied")))
+        } finally {
+            fakeRoot.deleteRecursively()
         }
     }
 
@@ -857,11 +912,17 @@ class PlaybackLogicUnitTest {
             "/tmp/mpv-shaders"
         )
 
-        // Video & lightweight OpenGL ES rendering
+        // Video & OpenGL ES 10-bit / HDR tone-mapping pipeline
         assertEquals("gpu", opts["vo"])
         assertEquals("android", opts["gpu-context"])
         assertEquals("yes", opts["opengl-es"])
-        assertEquals("yes", opts["gpu-dumb-mode"])
+        assertEquals("no", opts["gpu-dumb-mode"])
+        assertEquals("bt.2390", opts["tone-mapping"])
+        assertEquals("no", opts["hdr-compute-peak"])
+        assertEquals("yes", opts["target-colorspace-hint"])
+        assertEquals("perceptual", opts["gamut-mapping-mode"])
+        assertEquals("auto", opts["dither-depth"])
+        assertEquals("auto", opts["fbo-format"])
         assertEquals("no", opts["interpolation"])
         assertEquals("bilinear", opts["scale"])
         assertEquals("bilinear", opts["cscale"])
@@ -871,6 +932,12 @@ class PlaybackLogicUnitTest {
         assertEquals("30", opts["autosync"])
         assertEquals("yes", opts["correct-pts"])
         assertEquals("fast", opts["profile"])
+        assertEquals("no", opts["force-window"])
+
+        // When HDR tone-mapping is toggled off, lightweight gpu-dumb-mode is restored
+        val liteOpts = MpvPlaybackConfig.buildHdrToneMappingOptions(false)
+        assertEquals("yes", liteOpts["gpu-dumb-mode"])
+        assertFalse(liteOpts.containsKey("tone-mapping"))
 
         // Decoder & software fallback pipeline
         assertEquals("mediacodec", opts["hwdec"])
@@ -885,9 +952,11 @@ class PlaybackLogicUnitTest {
         assertEquals("no", opts["hr-seek"])
         assertEquals("yes", opts["hr-seek-framedrop"])
 
-        // Audio
+        // Low-latency audio output
         assertEquals("audiotrack,opensles", opts["ao"])
-        assertEquals("0.15", opts["audio-buffer"])
+        assertEquals("0.05", opts["audio-buffer"])
+        assertEquals("0.03", MpvPlaybackConfig.mpvAudioBufferValue(1))
+        assertEquals("0.15", MpvPlaybackConfig.mpvAudioBufferValue(2))
         assertEquals("yes", opts["audio-pitch-correction"])
         assertEquals("200", opts["volume-max"])
 
@@ -906,10 +975,11 @@ class PlaybackLogicUnitTest {
         assertEquals("3", opts["sub-outline-size"])
         assertEquals("1", opts["sub-shadow-offset"])
 
-        // profile=fast must precede explicit scaling/gpu-dumb-mode options
+        // profile=fast must precede explicit scaling/gpu-dumb-mode/tone-mapping options
         val keys = opts.keys.toList()
         assertTrue(keys.indexOf("profile") < keys.indexOf("scale"))
         assertTrue(keys.indexOf("profile") < keys.indexOf("gpu-dumb-mode"))
+        assertTrue(keys.indexOf("profile") < keys.indexOf("tone-mapping"))
     }
 
     @Test

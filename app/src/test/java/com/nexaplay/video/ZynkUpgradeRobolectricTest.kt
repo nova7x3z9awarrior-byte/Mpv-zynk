@@ -1290,10 +1290,10 @@ class ZynkUpgradeRobolectricTest {
         assertNotNull(actFastScroller)
         assertEquals(pm.accentColor, actFastScroller.currentAccentColor)
         assertEquals(android.view.View.GONE, actPill.visibility)
-        act.onBackPressed()
+        act.onBackPressedDispatcher.onBackPressed()
         assertEquals(android.view.View.VISIBLE, actPill.visibility)
         // Second Back press within window dismisses pill and moves task to back
-        act.onBackPressed()
+        act.onBackPressedDispatcher.onBackPressed()
         assertEquals(android.view.View.GONE, actPill.visibility)
         controller.destroy()
     }
@@ -1431,22 +1431,31 @@ class ZynkUpgradeRobolectricTest {
         val prefs = PrefsManager(ctx)
         prefs.resetAll()
 
-        // Default preferences preserve Neo-X expectations: HW-first Auto decoder, audiotrack+opensles, pitch correction on, fuzzy sub-auto
+        // Default preferences: Auto HW+HW++SW decoder, audiotrack+opensles, low-latency 50ms buffer, HDR tone-mapping ON, fuzzy sub-auto
         assertEquals(MediaProbeHelper.DECODER_AUTO, prefs.decoderMode)
         assertEquals(0, prefs.audioOutputMode)
+        assertEquals(0, prefs.audioBufferMode)
+        assertTrue(prefs.isHdrToneMappingEnabled)
         assertTrue(prefs.isPitchPreserveSpeed)
         assertTrue(prefs.isSubAutoLoad)
         assertEquals(2, prefs.subOutlineThickness)
         assertTrue(prefs.isSubShadowEnabled)
 
         assertEquals("audiotrack,opensles", NexaPlaybackEngineHolder.mpvAudioOutputValue(prefs.audioOutputMode))
+        assertEquals("null", NexaPlaybackEngineHolder.get().lastAppliedVo)
         assertNull(NexaPlaybackEngineHolder.get().refreshHwdecCurrent())
 
         val opts = MpvPlaybackConfig.buildOptions(ctx, prefs)
         assertEquals("gpu", opts["vo"])
         assertEquals("android", opts["gpu-context"])
         assertEquals("yes", opts["opengl-es"])
-        assertEquals("yes", opts["gpu-dumb-mode"])
+        assertEquals("no", opts["gpu-dumb-mode"])
+        assertEquals("bt.2390", opts["tone-mapping"])
+        assertEquals("no", opts["hdr-compute-peak"])
+        assertEquals("yes", opts["target-colorspace-hint"])
+        assertEquals("perceptual", opts["gamut-mapping-mode"])
+        assertEquals("auto", opts["dither-depth"])
+        assertEquals("auto", opts["fbo-format"])
         assertEquals("no", opts["interpolation"])
         assertEquals("bilinear", opts["scale"])
         assertEquals("bilinear", opts["cscale"])
@@ -1466,7 +1475,7 @@ class ZynkUpgradeRobolectricTest {
         assertEquals("yes", opts["hr-seek-framedrop"])
         assertEquals("fast", opts["profile"])
         assertEquals("audiotrack,opensles", opts["ao"])
-        assertEquals("0.15", opts["audio-buffer"])
+        assertEquals("0.05", opts["audio-buffer"])
         assertEquals("yes", opts["audio-pitch-correction"])
         assertEquals("200", opts["volume-max"])
         assertEquals("yes", opts["cache"])
@@ -1483,9 +1492,82 @@ class ZynkUpgradeRobolectricTest {
             File("app/src/main/java/com/nexaplay/video/PlayerActivity.java")
         ).first { it.exists() }.readText()
         assertTrue(playerSrc.contains("syncActiveDecoderFromMpv()"))
+        assertTrue(playerSrc.contains("getValidMpvSurface()"))
+        assertTrue(playerSrc.contains("pendingResumeOnSurfaceAttach"))
+        assertTrue(playerSrc.contains("lastAttachedSurface"))
+        assertFalse(playerSrc.contains("mpvSurfaceView.getHolder().getSurface().isValid()"))
         assertTrue(playerSrc.contains("sub-outline-size"))
         assertFalse(playerSrc.contains("sub-border-size"))
         assertFalse(playerSrc.contains("enabled ? \"0\" : \"0\""))
+    }
+
+    @Test
+    fun mediaStoreCopyMoveFallback_andErrorHandlingContract() {
+        val fmSrc = listOf(
+            File("src/main/java/com/nexaplay/video/FileManagerHelper.java"),
+            File("app/src/main/java/com/nexaplay/video/FileManagerHelper.java")
+        ).first { it.exists() }.readText()
+        assertTrue(fmSrc.contains("resolveMediaStoreRelativePath"))
+        assertTrue(fmSrc.contains("copyViaMediaStore"))
+        assertTrue(fmSrc.contains("MediaStore.MediaColumns.IS_PENDING"))
+        assertTrue(fmSrc.contains("MediaStore.MediaColumns.RELATIVE_PATH"))
+        assertTrue(fmSrc.contains("pendingDeleteUris"))
+        assertTrue(fmSrc.contains("needsAllFilesAccess"))
+        assertTrue(fmSrc.contains("lastError"))
+        assertTrue(fmSrc.contains("\"media\".equals(srcUri.getAuthority())"))
+
+        val mainSrc = listOf(
+            File("src/main/java/com/nexaplay/video/MainActivity.java"),
+            File("app/src/main/java/com/nexaplay/video/MainActivity.java")
+        ).first { it.exists() }.readText()
+        assertTrue(mainSrc.contains("transferMoveDeleteLauncher"))
+        assertTrue(mainSrc.contains("requestTransferMoveSourceDelete"))
+        assertTrue(mainSrc.contains("showTransferAllFilesAccessDialog"))
+        assertTrue(mainSrc.contains("MediaStore.createDeleteRequest(getContentResolver(), mediaUris)"))
+        assertTrue(mainSrc.contains("FileManagerHelper.isMediaStoreDirectory(target, null)"))
+        assertFalse(mainSrc.contains("failed under Android scoped storage"))
+    }
+
+    @Test
+    fun playbackAuditFixes_contractsAndEdgeCasesHold() {
+        assertTrue(PlayerActivity.isLibassStyledSubtitle("anime.ass"))
+        assertTrue(PlayerActivity.isLibassStyledSubtitle("dialogue.SSA"))
+        assertFalse(PlayerActivity.isLibassStyledSubtitle("movie.srt"))
+        assertFalse(PlayerActivity.isLibassStyledSubtitle("web.vtt"))
+        assertFalse(PlayerActivity.isLibassStyledSubtitle(null))
+
+        val mpvCfgSrc = listOf(
+            File("src/main/java/com/nexaplay/video/MpvPlaybackConfig.java"),
+            File("app/src/main/java/com/nexaplay/video/MpvPlaybackConfig.java")
+        ).first { it.exists() }.readText()
+        assertTrue(mpvCfgSrc.contains("opts.put(\"audio-channels\", \"auto-safe\")"))
+
+        val holderSrc = listOf(
+            File("src/main/java/com/nexaplay/video/NexaPlaybackEngineHolder.java"),
+            File("app/src/main/java/com/nexaplay/video/NexaPlaybackEngineHolder.java")
+        ).first { it.exists() }.readText()
+        assertTrue(holderSrc.contains("instance.setPropertyString(\"audio-buffer\""))
+        assertTrue(holderSrc.contains("pauseForNoisyAudio"))
+        assertTrue(holderSrc.contains("if (instance == null || !instance.isInitialized()) return out;"))
+
+        val serviceSrc = listOf(
+            File("src/main/java/com/nexaplay/video/NexaPlaybackService.java"),
+            File("app/src/main/java/com/nexaplay/video/NexaPlaybackService.java")
+        ).first { it.exists() }.readText()
+        assertTrue(serviceSrc.contains("ACTION_AUDIO_BECOMING_NOISY"))
+        assertTrue(serviceSrc.contains("pauseForNoisyAudio"))
+
+        val playerSrc = listOf(
+            File("src/main/java/com/nexaplay/video/PlayerActivity.java"),
+            File("app/src/main/java/com/nexaplay/video/PlayerActivity.java")
+        ).first { it.exists() }.readText()
+        assertTrue(playerSrc.contains("removeActiveExternalMpvSubTrack()"))
+        assertTrue(playerSrc.contains("\"sub-remove\""))
+        assertTrue(playerSrc.contains("audioMutedForStartupRamp = false;"))
+        assertTrue(playerSrc.contains("HW+ (Copy) active for Mirror Flip"))
+        assertTrue(playerSrc.contains("IS_PENDING"))
+        assertTrue(playerSrc.contains("bmp.recycle()"))
+        assertTrue(playerSrc.contains("prefs.isHdrToneMappingEnabled()"))
     }
 
     private fun collectTexts(root: android.view.View?): List<String> {

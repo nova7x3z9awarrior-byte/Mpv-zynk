@@ -1,5 +1,7 @@
 package com.nexaplay.video;
 
+import android.content.ContentResolver;
+import android.content.ContentValues;
 import android.content.Context;
 import android.database.Cursor;
 import android.media.MediaScannerConnection;
@@ -19,6 +21,7 @@ import androidx.recyclerview.widget.RecyclerView;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
+import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.util.ArrayList;
@@ -296,10 +299,126 @@ final class FileManagerHelper {
 
     // --- Real File Operations (Copy / Move / Rename / Delete) ---
 
+    // --- MediaStore / Scoped Storage Helpers ---
+
+    private static final String[] MEDIA_STORE_ROOT_DIRS = {
+            "Movies", "DCIM", "Download", "Pictures"
+    };
+
+    @Nullable
+    static String resolveMediaStoreRelativePath(@Nullable File destDir, @Nullable File rootDir) {
+        if (destDir == null) return null;
+        File effectiveRoot = rootDir != null ? rootDir : getPickerRootDir();
+        String rootPath = normalizePath(effectiveRoot);
+        String destPath = normalizePath(destDir);
+        if (destPath.equals(rootPath) || !destPath.startsWith(rootPath + File.separator)) {
+            return null;
+        }
+        String rel = destPath.substring(rootPath.length() + 1).replace(File.separatorChar, '/');
+        if (rel.isEmpty()) return null;
+        String[] segments = rel.split("/");
+        if (segments.length == 0 || segments[0].isEmpty()) return null;
+        String matchedRoot = null;
+        for (String allowed : MEDIA_STORE_ROOT_DIRS) {
+            if (allowed.equalsIgnoreCase(segments[0])) {
+                matchedRoot = allowed;
+                break;
+            }
+        }
+        if (matchedRoot == null) return null;
+        StringBuilder sb = new StringBuilder(matchedRoot).append('/');
+        for (int i = 1; i < segments.length; i++) {
+            String seg = segments[i];
+            if (seg.isEmpty() || ".".equals(seg) || "..".equals(seg)) return null;
+            sb.append(seg).append('/');
+        }
+        return sb.toString();
+    }
+
+    static boolean isMediaStoreDirectory(@Nullable File dir, @Nullable File rootDir) {
+        return resolveMediaStoreRelativePath(dir, rootDir) != null;
+    }
+
+    static String guessVideoMimeType(@Nullable String fileName) {
+        if (fileName == null || fileName.isEmpty()) return "video/mp4";
+        String lower = fileName.toLowerCase(Locale.ROOT);
+        if (lower.endsWith(".mp4") || lower.endsWith(".m4v")) return "video/mp4";
+        if (lower.endsWith(".mkv")) return "video/x-matroska";
+        if (lower.endsWith(".webm")) return "video/webm";
+        if (lower.endsWith(".mov")) return "video/quicktime";
+        if (lower.endsWith(".avi")) return "video/x-msvideo";
+        if (lower.endsWith(".3gp")) return "video/3gpp";
+        if (lower.endsWith(".ts") || lower.endsWith(".m2ts")) return "video/mp2t";
+        if (lower.endsWith(".flv")) return "video/x-flv";
+        if (lower.endsWith(".wmv")) return "video/x-ms-wmv";
+        return "video/mp4";
+    }
+
+    static boolean isPermissionError(@Nullable Throwable t) {
+        Throwable cur = t;
+        int depth = 0;
+        while (cur != null && depth < 6) {
+            if (cur instanceof SecurityException) return true;
+            String msg = cur.getMessage();
+            if (msg != null) {
+                String lower = msg.toLowerCase(Locale.ROOT);
+                if (lower.contains("eacces")
+                        || lower.contains("eperm")
+                        || lower.contains("permission denied")
+                        || lower.contains("operation not permitted")
+                        || lower.contains("access denied")) {
+                    return true;
+                }
+            }
+            cur = cur.getCause();
+            depth++;
+        }
+        return false;
+    }
+
+    static boolean isNoSpaceError(@Nullable Throwable t) {
+        Throwable cur = t;
+        int depth = 0;
+        while (cur != null && depth < 6) {
+            String msg = cur.getMessage();
+            if (msg != null) {
+                String lower = msg.toLowerCase(Locale.ROOT);
+                if (lower.contains("enospc") || lower.contains("no space left")) {
+                    return true;
+                }
+            }
+            cur = cur.getCause();
+            depth++;
+        }
+        return false;
+    }
+
+    private static void recordError(@Nullable BatchOpResult result, @Nullable String message, boolean accessError) {
+        if (result == null) return;
+        if (accessError) result.needsAllFilesAccess = true;
+        if ((result.lastError == null || result.lastError.isEmpty()) && message != null && !message.trim().isEmpty()) {
+            result.lastError = message.trim();
+        }
+    }
+
+    private static String describeException(@Nullable Throwable t, String fallback) {
+        if (isNoSpaceError(t)) return "Not enough storage space";
+        if (isPermissionError(t)) return "Permission denied for this folder";
+        if (t != null && t.getMessage() != null && !t.getMessage().trim().isEmpty()) {
+            return t.getMessage().trim();
+        }
+        return fallback;
+    }
+
     static final class BatchOpResult {
         int succeeded;
         int failed;
         final ArrayList<String> scanPaths = new ArrayList<>();
+        final ArrayList<Uri> pendingDeleteUris = new ArrayList<>();
+        final ArrayList<String> pendingDeletePaths = new ArrayList<>();
+        final ArrayList<File> pendingDeleteDirs = new ArrayList<>();
+        boolean needsAllFilesAccess;
+        @Nullable String lastError;
     }
 
     static BatchOpResult copyOrMoveSelection(
@@ -310,8 +429,18 @@ final class FileManagerHelper {
             boolean move,
             PrefsManager prefs) {
         BatchOpResult result = new BatchOpResult();
-        if (destDir == null || (!destDir.exists() && !destDir.mkdirs())) {
+        if (destDir == null) {
             result.failed = 1;
+            recordError(result, "Invalid destination folder", false);
+            return result;
+        }
+        boolean destExistsOrCreated = destDir.exists() || destDir.mkdirs();
+        boolean canUseMediaStoreDest = ctx != null
+                && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
+                && isMediaStoreDirectory(destDir, null);
+        if (!destExistsOrCreated && !canUseMediaStoreDest) {
+            result.failed = 1;
+            recordError(result, "All Files Access is required to write to \"" + destDir.getName() + "\"", true);
             return result;
         }
         String destCanon = normalizePath(destDir);
@@ -323,6 +452,7 @@ final class FileManagerHelper {
                     String srcCanon = normalizePath(srcDir);
                     if (move && (destCanon.equals(srcCanon) || destCanon.startsWith(srcCanon + File.separator))) {
                         result.failed++;
+                        recordError(result, "Cannot move folder inside itself", false);
                         continue;
                     }
                     File srcParent = srcDir.getParentFile();
@@ -333,13 +463,19 @@ final class FileManagerHelper {
                     }
                     File targetDir = uniqueChildFile(destDir, srcDir.getName(), true);
                     if (move) {
-                        if (moveDirectoryRecursive(srcDir, targetDir, prefs, result.scanPaths)) {
-                            result.succeeded++;
+                        int beforePending = result.pendingDeleteUris.size();
+                        boolean ok = moveDirectoryRecursive(ctx, srcDir, targetDir, prefs, result);
+                        if (ok) {
+                            if (result.pendingDeleteUris.size() > beforePending) {
+                                result.pendingDeleteDirs.add(srcDir);
+                            } else {
+                                result.succeeded++;
+                            }
                         } else {
                             result.failed++;
                         }
                     } else {
-                        if (copyDirectoryRecursive(srcDir, targetDir, result.scanPaths)) {
+                        if (copyDirectoryRecursive(ctx, srcDir, targetDir, result)) {
                             result.succeeded++;
                         } else {
                             result.failed++;
@@ -349,10 +485,12 @@ final class FileManagerHelper {
                     String folderName = sanitizeFileName(folder.name != null ? folder.name : "Folder");
                     if (folderName.isEmpty()) folderName = "Folder";
                     File targetDir = uniqueChildFile(destDir, folderName, true);
-                    if (targetDir.mkdirs() || targetDir.isDirectory()) {
+                    boolean targetReady = targetDir.mkdirs() || targetDir.isDirectory()
+                            || (ctx != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && isMediaStoreDirectory(targetDir, null));
+                    if (targetReady) {
                         boolean anyOk = false;
                         for (VideoItem vi : folder.videos) {
-                            if (copyOrMoveVideoItem(ctx, vi, targetDir, move, prefs, result.scanPaths)) {
+                            if (copyOrMoveVideoItem(ctx, vi, targetDir, move, prefs, result)) {
                                 anyOk = true;
                             }
                         }
@@ -360,13 +498,17 @@ final class FileManagerHelper {
                         else result.failed++;
                     } else {
                         result.failed++;
+                        recordError(result, "All Files Access is required to create \"" + folderName + "\"", true);
                     }
                 }
             }
         } else if (selectedVideos != null && !selectedVideos.isEmpty()) {
             for (VideoItem vi : selectedVideos) {
-                if (copyOrMoveVideoItem(ctx, vi, destDir, move, prefs, result.scanPaths)) {
-                    result.succeeded++;
+                int beforePending = result.pendingDeleteUris.size();
+                if (copyOrMoveVideoItem(ctx, vi, destDir, move, prefs, result)) {
+                    if (result.pendingDeleteUris.size() == beforePending) {
+                        result.succeeded++;
+                    }
                 } else {
                     result.failed++;
                 }
@@ -504,69 +646,287 @@ final class FileManagerHelper {
         return uris;
     }
 
+    @Nullable
+    static Uri resolveMediaStoreUri(@Nullable Context ctx, @Nullable VideoItem item) {
+        if (ctx == null || item == null) return null;
+        ArrayList<Uri> one = new ArrayList<>(1);
+        List<VideoItem> list = Collections.singletonList(item);
+        one.addAll(resolveMediaStoreUris(ctx, list));
+        return one.isEmpty() ? null : one.get(0);
+    }
+
+    @Nullable
+    static Uri resolveMediaStoreUriForFile(@Nullable Context ctx, @Nullable File file) {
+        if (ctx == null || file == null) return null;
+        VideoItem dummy = new VideoItem();
+        dummy.path = file.getAbsolutePath();
+        return resolveMediaStoreUri(ctx, dummy);
+    }
+
+    private static boolean copyViaMediaStore(
+            @Nullable Context ctx,
+            @Nullable Uri srcUri,
+            @Nullable File srcFile,
+            String displayName,
+            @Nullable String relativePath,
+            @Nullable String[] outWrittenPath,
+            @Nullable BatchOpResult result) {
+        if (ctx == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return false;
+        if (relativePath == null || relativePath.isEmpty()) return false;
+        if (srcUri == null && (srcFile == null || !srcFile.isFile())) return false;
+
+        String safeName = sanitizeFileName(displayName);
+        if (safeName.isEmpty()) safeName = "video.mp4";
+        String mime = guessVideoMimeType(safeName);
+        ContentResolver cr = ctx.getContentResolver();
+        boolean isDownload = relativePath.toLowerCase(Locale.ROOT).startsWith("download/");
+        Uri collection = isDownload
+                ? MediaStore.Downloads.EXTERNAL_CONTENT_URI
+                : MediaStore.Video.Media.EXTERNAL_CONTENT_URI;
+
+        ContentValues values = new ContentValues();
+        values.put(MediaStore.MediaColumns.DISPLAY_NAME, safeName);
+        values.put(MediaStore.MediaColumns.MIME_TYPE, mime);
+        values.put(MediaStore.MediaColumns.RELATIVE_PATH, relativePath);
+        values.put(MediaStore.MediaColumns.IS_PENDING, 1);
+
+        Uri inserted = null;
+        try {
+            inserted = cr.insert(collection, values);
+            if (inserted == null && isDownload) {
+                collection = MediaStore.Video.Media.EXTERNAL_CONTENT_URI;
+                inserted = cr.insert(collection, values);
+            }
+        } catch (Exception e) {
+            if (isDownload) {
+                try {
+                    collection = MediaStore.Video.Media.EXTERNAL_CONTENT_URI;
+                    inserted = cr.insert(collection, values);
+                } catch (Exception fallbackEx) {
+                    recordError(result, describeException(fallbackEx, "MediaStore insert failed"), isPermissionError(fallbackEx));
+                    return false;
+                }
+            } else {
+                recordError(result, describeException(e, "MediaStore insert failed"), isPermissionError(e));
+                return false;
+            }
+        }
+        if (inserted == null) {
+            recordError(result, "Could not create destination file in " + relativePath, false);
+            return false;
+        }
+
+        try (InputStream in = srcUri != null ? cr.openInputStream(srcUri) : new FileInputStream(srcFile);
+             OutputStream out = cr.openOutputStream(inserted)) {
+            if (in == null || out == null) {
+                throw new IOException("Could not open file stream");
+            }
+            pumpStream(in, out);
+        } catch (Exception e) {
+            try { cr.delete(inserted, null, null); } catch (Exception ignored) {}
+            recordError(result, describeException(e, "Copy failed"), isPermissionError(e));
+            return false;
+        }
+
+        try {
+            ContentValues done = new ContentValues();
+            done.put(MediaStore.MediaColumns.IS_PENDING, 0);
+            cr.update(inserted, done, null, null);
+        } catch (Exception ignored) {}
+
+        if (outWrittenPath != null && outWrittenPath.length > 0) {
+            try (Cursor c = cr.query(inserted, new String[]{MediaStore.MediaColumns.DATA}, null, null, null)) {
+                if (c != null && c.moveToFirst()) {
+                    outWrittenPath[0] = c.getString(0);
+                }
+            } catch (Exception ignored) {}
+        }
+        return true;
+    }
+
     private static boolean copyOrMoveVideoItem(
-            Context ctx,
+            @Nullable Context ctx,
             VideoItem vi,
             File destDir,
             boolean move,
             @Nullable PrefsManager prefs,
-            List<String> scanPaths) {
-        if (vi == null || vi.path == null) return false;
+            BatchOpResult result) {
+        if (vi == null || vi.path == null) {
+            recordError(result, "Missing source file path", false);
+            return false;
+        }
+        List<String> scanPaths = result.scanPaths;
+        String relPath = (ctx != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q)
+                ? resolveMediaStoreRelativePath(destDir, null)
+                : null;
+
         if (vi.path.startsWith("content://")) {
             String baseName = sanitizeFileName(vi.title != null ? vi.title : "video.mp4");
             if (baseName.isEmpty()) baseName = "video.mp4";
+            Uri srcUri = Uri.parse(vi.path);
             File target = uniqueChildFile(destDir, baseName, false);
-            try (InputStream in = ctx.getContentResolver().openInputStream(Uri.parse(vi.path));
-                 OutputStream out = new FileOutputStream(target)) {
-                if (in == null) return false;
-                pumpStream(in, out);
-            } catch (Exception e) {
-                if (target.exists()) target.delete();
+            boolean rawOk = false;
+            Exception rawErr = null;
+            if (ctx != null && (destDir.isDirectory() || destDir.mkdirs())) {
+                try (InputStream in = ctx.getContentResolver().openInputStream(srcUri);
+                     OutputStream out = new FileOutputStream(target)) {
+                    if (in == null) throw new IOException("Could not open source video");
+                    pumpStream(in, out);
+                    rawOk = true;
+                } catch (Exception e) {
+                    rawErr = e;
+                    if (target.exists()) target.delete();
+                }
+            }
+            if (rawOk) {
+                scanPaths.add(target.getAbsolutePath());
+                if (move) {
+                    try { DocumentsContract.deleteDocument(ctx.getContentResolver(), srcUri); }
+                    catch (Exception ignored) {}
+                }
+                return true;
+            }
+            if (ctx != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && relPath != null) {
+                String[] writtenPath = new String[1];
+                if (copyViaMediaStore(ctx, srcUri, null, baseName, relPath, writtenPath, result)) {
+                    if (writtenPath[0] != null) scanPaths.add(writtenPath[0]);
+                    if (move) {
+                        boolean deleted = false;
+                        try {
+                            deleted = DocumentsContract.deleteDocument(ctx.getContentResolver(), srcUri);
+                        } catch (Exception ignored) {}
+                        if (!deleted) {
+                            if ("media".equals(srcUri.getAuthority())) {
+                                result.pendingDeleteUris.add(srcUri);
+                                result.pendingDeletePaths.add(vi.path);
+                            } else {
+                                Uri resolved = resolveMediaStoreUri(ctx, vi);
+                                if (resolved != null && "media".equals(resolved.getAuthority())) {
+                                    result.pendingDeleteUris.add(resolved);
+                                    result.pendingDeletePaths.add(vi.path);
+                                } else {
+                                    recordError(result, "Copied to destination, but could not remove original file", false);
+                                }
+                            }
+                        }
+                    }
+                    return true;
+                }
                 return false;
             }
-            scanPaths.add(target.getAbsolutePath());
-            if (move) {
-                try { DocumentsContract.deleteDocument(ctx.getContentResolver(), Uri.parse(vi.path)); }
-                catch (Exception ignored) {}
-            }
-            return true;
+            boolean accessErr = relPath == null || isPermissionError(rawErr);
+            recordError(result,
+                    relPath == null
+                            ? "All Files Access is required to write to \"" + destDir.getName() + "\""
+                            : describeException(rawErr, "Copy failed"),
+                    accessErr);
+            return false;
         }
 
         File src = new File(vi.path);
-        if (!src.exists()) return false;
+        if (!src.exists()) {
+            recordError(result, "Source file no longer exists", false);
+            return false;
+        }
         File srcParent = src.getParentFile();
         if (move && srcParent != null && normalizePath(srcParent).equals(normalizePath(destDir))) {
             return true;
         }
         File dst = uniqueChildFile(destDir, src.getName(), false);
         if (move) {
-            boolean moved = src.renameTo(dst);
-            if (!moved) {
-                if (copySingleFile(src, dst)) {
-                    moved = src.delete();
-                    if (!moved) {
-                        dst.delete();
-                        return false;
+            boolean moved = false;
+            if (destDir.isDirectory() || destDir.mkdirs()) {
+                moved = src.renameTo(dst);
+                if (!moved) {
+                    if (copySingleFile(src, dst, result)) {
+                        if (src.delete()) {
+                            moved = true;
+                        } else {
+                            // Destination copy succeeded! Queue source delete via MediaStore if available.
+                            Uri srcMsUri = resolveMediaStoreUri(ctx, vi);
+                            if (srcMsUri != null) {
+                                result.pendingDeleteUris.add(srcMsUri);
+                                result.pendingDeletePaths.add(src.getAbsolutePath());
+                                moveCompanionSubtitles(src, dst, scanPaths);
+                                if (prefs != null) migrateVideoPrefsPath(prefs, src.getAbsolutePath(), dst.getAbsolutePath());
+                                scanPaths.add(dst.getAbsolutePath());
+                                return true;
+                            }
+                            recordError(result, "Copied to destination, but could not remove original file", true);
+                            scanPaths.add(dst.getAbsolutePath());
+                            return false;
+                        }
                     }
-                } else {
-                    return false;
                 }
             }
-            moveCompanionSubtitles(src, dst, scanPaths);
-            if (prefs != null) migrateVideoPrefsPath(prefs, src.getAbsolutePath(), dst.getAbsolutePath());
-            scanPaths.add(src.getAbsolutePath());
-            scanPaths.add(dst.getAbsolutePath());
-            return true;
+            if (moved) {
+                moveCompanionSubtitles(src, dst, scanPaths);
+                if (prefs != null) migrateVideoPrefsPath(prefs, src.getAbsolutePath(), dst.getAbsolutePath());
+                scanPaths.add(src.getAbsolutePath());
+                scanPaths.add(dst.getAbsolutePath());
+                return true;
+            }
+            // Scoped Storage fallback: copy via MediaStore, then delete or request delete of source
+            if (ctx != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && relPath != null) {
+                String[] writtenPath = new String[1];
+                if (copyViaMediaStore(ctx, null, src, src.getName(), relPath, writtenPath, result)) {
+                    if (writtenPath[0] != null) {
+                        scanPaths.add(writtenPath[0]);
+                        if (prefs != null) migrateVideoPrefsPath(prefs, src.getAbsolutePath(), writtenPath[0]);
+                    }
+                    if (src.delete()) {
+                        scanPaths.add(src.getAbsolutePath());
+                        return true;
+                    }
+                    Uri srcMsUri = resolveMediaStoreUri(ctx, vi);
+                    if (srcMsUri != null) {
+                        result.pendingDeleteUris.add(srcMsUri);
+                        result.pendingDeletePaths.add(src.getAbsolutePath());
+                        return true;
+                    }
+                    recordError(result, "Copied to destination, but could not remove original file", true);
+                    return false;
+                }
+                return false;
+            }
+            if (relPath == null && result.lastError == null) {
+                recordError(result, "All Files Access is required to move to \"" + destDir.getName() + "\"", true);
+            }
+            return false;
         } else {
-            if (!copySingleFile(src, dst)) return false;
-            copyCompanionSubtitles(src, dst, scanPaths);
-            scanPaths.add(dst.getAbsolutePath());
-            return true;
+            if ((destDir.isDirectory() || destDir.mkdirs()) && copySingleFile(src, dst, result)) {
+                copyCompanionSubtitles(src, dst, scanPaths);
+                scanPaths.add(dst.getAbsolutePath());
+                return true;
+            }
+            if (ctx != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && relPath != null) {
+                String[] writtenPath = new String[1];
+                if (copyViaMediaStore(ctx, null, src, src.getName(), relPath, writtenPath, result)) {
+                    if (writtenPath[0] != null) scanPaths.add(writtenPath[0]);
+                    return true;
+                }
+                return false;
+            }
+            if (relPath == null && result.lastError == null) {
+                recordError(result, "All Files Access is required to copy to \"" + destDir.getName() + "\"", true);
+            }
+            return false;
         }
     }
 
-    private static boolean copyDirectoryRecursive(File srcDir, File dstDir, List<String> scanPaths) {
-        if (!dstDir.exists() && !dstDir.mkdirs()) return false;
+    private static boolean copyDirectoryRecursive(
+            @Nullable Context ctx,
+            File srcDir,
+            File dstDir,
+            BatchOpResult result) {
+        String relPath = (ctx != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q)
+                ? resolveMediaStoreRelativePath(dstDir, null)
+                : null;
+        boolean dirReady = dstDir.exists() || dstDir.mkdirs();
+        if (!dirReady && !(ctx != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && relPath != null)) {
+            recordError(result, "All Files Access is required to create \"" + dstDir.getName() + "\"", true);
+            return false;
+        }
         File[] children = srcDir.listFiles();
         if (children == null) return true;
         boolean ok = true;
@@ -574,10 +934,17 @@ final class FileManagerHelper {
             if (child == null) continue;
             File target = new File(dstDir, child.getName());
             if (child.isDirectory()) {
-                ok &= copyDirectoryRecursive(child, target, scanPaths);
+                ok &= copyDirectoryRecursive(ctx, child, target, result);
             } else {
-                if (copySingleFile(child, target)) {
-                    scanPaths.add(target.getAbsolutePath());
+                if (dirReady && copySingleFile(child, target, result)) {
+                    result.scanPaths.add(target.getAbsolutePath());
+                } else if (ctx != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && relPath != null) {
+                    String[] writtenPath = new String[1];
+                    if (copyViaMediaStore(ctx, null, child, child.getName(), relPath, writtenPath, result)) {
+                        if (writtenPath[0] != null) result.scanPaths.add(writtenPath[0]);
+                    } else {
+                        ok = false;
+                    }
                 } else {
                     ok = false;
                 }
@@ -587,10 +954,12 @@ final class FileManagerHelper {
     }
 
     private static boolean moveDirectoryRecursive(
+            @Nullable Context ctx,
             File srcDir,
             File dstDir,
             @Nullable PrefsManager prefs,
-            List<String> scanPaths) {
+            BatchOpResult result) {
+        List<String> scanPaths = result.scanPaths;
         ArrayList<String> oldPaths = new ArrayList<>();
         collectFilePathsRecursive(srcDir, oldPaths);
         if (srcDir.renameTo(dstDir)) {
@@ -606,27 +975,84 @@ final class FileManagerHelper {
             }
             return true;
         }
-        if (!dstDir.exists() && !dstDir.mkdirs()) return false;
+        String relPath = (ctx != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q)
+                ? resolveMediaStoreRelativePath(dstDir, null)
+                : null;
+        boolean dirReady = dstDir.exists() || dstDir.mkdirs();
+        if (!dirReady && !(ctx != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && relPath != null)) {
+            recordError(result, "All Files Access is required to create \"" + dstDir.getName() + "\"", true);
+            return false;
+        }
         File[] children = srcDir.listFiles();
         boolean allOk = true;
+        boolean hasPendingDelete = false;
         if (children != null) {
             for (File child : children) {
                 if (child == null) continue;
                 File target = new File(dstDir, child.getName());
                 if (child.isDirectory()) {
-                    allOk &= moveDirectoryRecursive(child, target, prefs, scanPaths);
+                    int before = result.pendingDeleteUris.size();
+                    boolean childOk = moveDirectoryRecursive(ctx, child, target, prefs, result);
+                    allOk &= childOk;
+                    if (result.pendingDeleteUris.size() > before) {
+                        hasPendingDelete = true;
+                        result.pendingDeleteDirs.add(child);
+                    }
                 } else {
-                    if (child.renameTo(target) || (copySingleFile(child, target) && child.delete())) {
+                    boolean movedDirect = dirReady && child.renameTo(target);
+                    if (!movedDirect && dirReady && copySingleFile(child, target, result)) {
+                        if (child.delete()) {
+                            movedDirect = true;
+                        } else {
+                            Uri msUri = resolveMediaStoreUriForFile(ctx, child);
+                            if (msUri != null) {
+                                result.pendingDeleteUris.add(msUri);
+                                result.pendingDeletePaths.add(child.getAbsolutePath());
+                                scanPaths.add(target.getAbsolutePath());
+                                if (prefs != null) migrateVideoPrefsPath(prefs, child.getAbsolutePath(), target.getAbsolutePath());
+                                hasPendingDelete = true;
+                                continue;
+                            } else {
+                                recordError(result, "Copied to destination, but could not remove original file", true);
+                                allOk = false;
+                                continue;
+                            }
+                        }
+                    }
+                    if (movedDirect) {
                         scanPaths.add(child.getAbsolutePath());
                         scanPaths.add(target.getAbsolutePath());
                         if (prefs != null) migrateVideoPrefsPath(prefs, child.getAbsolutePath(), target.getAbsolutePath());
+                    } else if (ctx != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && relPath != null) {
+                        String[] writtenPath = new String[1];
+                        if (copyViaMediaStore(ctx, null, child, child.getName(), relPath, writtenPath, result)) {
+                            if (writtenPath[0] != null) {
+                                scanPaths.add(writtenPath[0]);
+                                if (prefs != null) migrateVideoPrefsPath(prefs, child.getAbsolutePath(), writtenPath[0]);
+                            }
+                            if (child.delete()) {
+                                scanPaths.add(child.getAbsolutePath());
+                            } else {
+                                Uri msUri = resolveMediaStoreUriForFile(ctx, child);
+                                if (msUri != null) {
+                                    result.pendingDeleteUris.add(msUri);
+                                    result.pendingDeletePaths.add(child.getAbsolutePath());
+                                    hasPendingDelete = true;
+                                } else {
+                                    recordError(result, "Copied to destination, but could not remove original file", true);
+                                    allOk = false;
+                                }
+                            }
+                        } else {
+                            allOk = false;
+                        }
                     } else {
                         allOk = false;
                     }
                 }
             }
         }
-        if (allOk) srcDir.delete();
+        if (allOk && !hasPendingDelete) srcDir.delete();
         return allOk;
     }
 
@@ -642,12 +1068,17 @@ final class FileManagerHelper {
     }
 
     private static boolean copySingleFile(File src, File dst) {
+        return copySingleFile(src, dst, null);
+    }
+
+    private static boolean copySingleFile(File src, File dst, @Nullable BatchOpResult result) {
         try (InputStream in = new FileInputStream(src);
              OutputStream out = new FileOutputStream(dst)) {
             pumpStream(in, out);
             return true;
         } catch (Exception e) {
             if (dst.exists()) dst.delete();
+            recordError(result, describeException(e, "Copy failed"), isPermissionError(e));
             return false;
         }
     }
