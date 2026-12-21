@@ -97,11 +97,11 @@ final class PlayerSleepBookmarkHelper {
             host.showHud("A-B Repeat Off");
             bs.dismiss();
         });
-        LinearLayout.LayoutParams bLp = new LinearLayout.LayoutParams(0, UiHelper.dp(act, 42), 1f);
+        LinearLayout.LayoutParams bLp = new LinearLayout.LayoutParams(0, UiHelper.dp(act, 48), 1f);
         bLp.setMarginEnd(UiHelper.dp(act, 8));
         btnRow.addView(btnSetA, bLp);
-        btnRow.addView(btnSetB, new LinearLayout.LayoutParams(0, UiHelper.dp(act, 42), 1f));
-        LinearLayout.LayoutParams cLp = new LinearLayout.LayoutParams(0, UiHelper.dp(act, 42), 1f);
+        btnRow.addView(btnSetB, new LinearLayout.LayoutParams(0, UiHelper.dp(act, 48), 1f));
+        LinearLayout.LayoutParams cLp = new LinearLayout.LayoutParams(0, UiHelper.dp(act, 48), 1f);
         cLp.setMarginStart(UiHelper.dp(act, 8));
         btnRow.addView(btnClear, cLp);
         root.addView(btnRow);
@@ -138,7 +138,7 @@ final class PlayerSleepBookmarkHelper {
 
         long nowPos = host.getCurrentPositionMs();
         TextView btnAdd = UiHelper.makeSheetActionBtn(act, "+ Add Bookmark at " + host.formatTime(nowPos), true, accent, null);
-        LinearLayout.LayoutParams addLp = new LinearLayout.LayoutParams(-1, UiHelper.dp(act, 42));
+        LinearLayout.LayoutParams addLp = new LinearLayout.LayoutParams(-1, UiHelper.dp(act, 48));
         addLp.topMargin = UiHelper.dp(act, 12);
         addLp.bottomMargin = UiHelper.dp(act, 14);
         root.addView(btnAdd, addLp);
@@ -170,7 +170,7 @@ final class PlayerSleepBookmarkHelper {
                 LinearLayout row = new LinearLayout(act);
                 row.setOrientation(LinearLayout.HORIZONTAL);
                 row.setGravity(Gravity.CENTER_VERTICAL);
-                row.setMinimumHeight(UiHelper.dp(act, 46));
+                row.setMinimumHeight(UiHelper.dp(act, 48));
                 row.setPadding(0, UiHelper.dp(act, 4), 0, UiHelper.dp(act, 4));
 
                 TextView tvTime = new TextView(act);
@@ -192,11 +192,12 @@ final class PlayerSleepBookmarkHelper {
 
                 TextView btnDel = new TextView(act);
                 btnDel.setText("\u2715");
+                btnDel.setContentDescription("Delete bookmark");
                 btnDel.setTextColor(0xFFF04444);
                 btnDel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f);
                 btnDel.setGravity(Gravity.CENTER);
-                btnDel.setMinWidth(UiHelper.dp(act, 36));
-                btnDel.setMinHeight(UiHelper.dp(act, 36));
+                btnDel.setMinWidth(UiHelper.dp(act, 48));
+                btnDel.setMinHeight(UiHelper.dp(act, 48));
                 btnDel.setOnClickListener(v -> {
                     prefs.removeBookmark(cur.path, idx);
                     rebuild[0].run();

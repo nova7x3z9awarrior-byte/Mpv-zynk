@@ -122,18 +122,37 @@
                     android:id="@+id/tvBadgeSrt"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
+                    android:layout_marginStart="5dp"
+                    android:background="@drawable/bg_badge_srt"
+                    android:paddingHorizontal="4dp"
+                    android:paddingVertical="1dp"
+                    android:text="SRT"
+                    android:textColor="#FFFFFF"
+                    android:textSize="8sp"
+                    android:textStyle="bold"
                     android:visibility="gone" />
 
                 <TextView
                     android:id="@+id/tvBadge4k"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
+                    android:layout_marginStart="4dp"
+                    android:background="@drawable/bg_badge_4k"
+                    android:paddingHorizontal="4dp"
+                    android:paddingVertical="1dp"
+                    android:text="4K"
+                    android:textColor="#FFFFFF"
+                    android:textSize="8sp"
+                    android:textStyle="bold"
                     android:visibility="gone" />
 
                 <ImageView
                     android:id="@+id/ivCompletedBadge"
                     android:layout_width="12dp"
                     android:layout_height="12dp"
+                    android:layout_marginStart="4dp"
+                    android:contentDescription="@null"
+                    android:src="@drawable/ic_check_circle"
                     android:visibility="gone" />
 
                 <ImageView
@@ -158,11 +177,11 @@
 
         <ImageView
             android:id="@+id/btnMoreVideo"
-            android:layout_width="36dp"
-            android:layout_height="36dp"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
             android:background="?attr/selectableItemBackgroundBorderless"
             android:contentDescription="Video options"
-            android:padding="9dp"
+            android:padding="15dp"
             android:src="@drawable/ic_more"
             app:tint="@color/nexa_text_secondary" />
     </LinearLayout>

@@ -106,6 +106,24 @@ final class FileManagerHelper {
         return cleaned;
     }
 
+    private static final String[] KNOWN_MEDIA_OR_SUB_EXTS = {
+            ".mp4", ".mkv", ".webm", ".avi", ".mov", ".flv", ".ts", ".m4v", ".3gp", ".wmv",
+            ".mpg", ".mpeg", ".mts", ".m2ts", ".vob", ".ogv", ".rmvb", ".divx",
+            ".mp3", ".m4a", ".aac", ".flac", ".ogg", ".opus", ".wav", ".wma", ".alac",
+            ".srt", ".ass", ".ssa", ".vtt", ".sub", ".idx", ".sup"
+    };
+
+    private static boolean hasKnownMediaOrSubExtension(String fileName) {
+        if (fileName == null) return false;
+        int dot = fileName.lastIndexOf('.');
+        if (dot <= 0 || dot >= fileName.length() - 1) return false;
+        String extLower = fileName.substring(dot).toLowerCase(Locale.US);
+        for (String known : KNOWN_MEDIA_OR_SUB_EXTS) {
+            if (known.equals(extLower)) return true;
+        }
+        return false;
+    }
+
     static String ensureExtensionIfMissing(String originalTitle, String proposedName) {
         String clean = sanitizeFileName(proposedName);
         if (clean.isEmpty()) return "";
@@ -113,7 +131,8 @@ final class FileManagerHelper {
             int origDot = originalTitle.lastIndexOf('.');
             if (origDot > 0 && origDot < originalTitle.length() - 1) {
                 String origExt = originalTitle.substring(origDot);
-                if (!clean.contains(".")) {
+                if (!clean.toLowerCase(Locale.US).endsWith(origExt.toLowerCase(Locale.US))
+                        && !hasKnownMediaOrSubExtension(clean)) {
                     return clean + origExt;
                 }
             }
@@ -1159,28 +1178,35 @@ final class FileManagerHelper {
 
     static void migrateVideoPrefsPath(PrefsManager prefs, String oldPath, String newPath) {
         if (prefs == null || oldPath == null || newPath == null || oldPath.equals(newPath)) return;
+        // Snapshot pre-migration values BEFORE migrateVideoMetadata removes oldPath from Room/repo.
+        long oldPos = prefs.getPosition(oldPath);
+        long oldLp = prefs.getLastPlayedEpoch(oldPath);
+        boolean wasFav = prefs.isFavorite(oldPath);
+        boolean wasCompleted = prefs.isCompleted(oldPath);
+        String oldAudSpec = prefs.getSavedAudioTrackSpec(oldPath);
+        String oldSubSpec = prefs.getSavedSubTrackSpec(oldPath);
+
         prefs.migrateVideoMetadata(oldPath, newPath);
-        long pos = prefs.getPosition(oldPath);
-        if (pos > 0L) {
-            prefs.savePosition(newPath, pos);
-            prefs.savePosition(oldPath, 0L);
+
+        if (oldPos > 0L && prefs.getPosition(newPath) <= 0L) {
+            prefs.savePosition(newPath, oldPos);
         }
-        long lp = prefs.getLastPlayedEpoch(oldPath);
-        if (lp > 0L) {
-            prefs.saveLastPlayedEpoch(newPath, lp);
+        if (oldLp > 0L && prefs.getLastPlayedEpoch(newPath) <= 0L) {
+            prefs.saveLastPlayedEpoch(newPath, oldLp);
         }
-        if (prefs.isFavorite(oldPath)) {
-            prefs.toggleFavorite(oldPath);
-            if (!prefs.isFavorite(newPath)) prefs.toggleFavorite(newPath);
+        if (wasFav && !prefs.isFavorite(newPath)) {
+            prefs.toggleFavorite(newPath);
         }
-        if (prefs.isCompleted(oldPath)) {
+        if (wasCompleted && !prefs.isCompleted(newPath)) {
             prefs.setCompleted(newPath, true);
-            prefs.setCompleted(oldPath, false);
         }
-        String audSpec = prefs.getSavedAudioTrackSpec(oldPath);
-        if (audSpec != null) prefs.saveAudioTrackSpec(newPath, audSpec);
-        String subSpec = prefs.getSavedSubTrackSpec(oldPath);
-        if (subSpec != null) prefs.saveSubTrackSpec(newPath, subSpec);
+        if (oldAudSpec != null && prefs.getSavedAudioTrackSpec(newPath) == null) {
+            prefs.saveAudioTrackSpec(newPath, oldAudSpec);
+        }
+        if (oldSubSpec != null && prefs.getSavedSubTrackSpec(newPath) == null) {
+            prefs.saveSubTrackSpec(newPath, oldSubSpec);
+        }
+        prefs.clearVideoLegacyKeys(oldPath);
     }
 
     static void scanPathsAsync(Context ctx, List<String> paths) {

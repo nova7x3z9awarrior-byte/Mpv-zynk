@@ -916,12 +916,12 @@ public class VaultManager {
         // Streaming playback keeps underlying vault container untouched & encrypted at rest.
     }
 
-    private boolean restoreHeaderInPlace(File pub, File hdr) {
-        try (DataInputStream dis = new DataInputStream(new FileInputStream(hdr));
-             RandomAccessFile raf = new RandomAccessFile(pub, "rw")) {
+    @Nullable
+    private byte[] decryptHeaderBytes(File hdr) {
+        try (DataInputStream dis = new DataInputStream(new FileInputStream(hdr))) {
             byte[] m = new byte[4];
             dis.readFully(m);
-            if (!Arrays.equals(m, MAGIC_V4)) return false;
+            if (!Arrays.equals(m, MAGIC_V4)) return null;
             int hdrLen = dis.readInt(), ivLen = dis.readUnsignedByte();
             byte[] iv = new byte[ivLen];
             dis.readFully(iv);
@@ -931,8 +931,18 @@ public class VaultManager {
             Cipher c = Cipher.getInstance("AES/GCM/NoPadding");
             c.init(Cipher.DECRYPT_MODE, getOrCreateGcmKey(), new GCMParameterSpec(128, iv));
             byte[] plain = c.doFinal(enc);
+            return plain.length <= hdrLen ? plain : Arrays.copyOf(plain, hdrLen);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private boolean restoreHeaderInPlace(File pub, File hdr) {
+        byte[] plain = decryptHeaderBytes(hdr);
+        if (plain == null) return false;
+        try (RandomAccessFile raf = new RandomAccessFile(pub, "rw")) {
             raf.seek(0);
-            raf.write(plain, 0, Math.min(plain.length, hdrLen));
+            raf.write(plain, 0, plain.length);
             return true;
         } catch (Exception e) { return false; }
     }
@@ -1052,14 +1062,23 @@ public class VaultManager {
         }
     }
 
+    private String sanitizedRestoreFileName(@Nullable VideoItem item) {
+        String raw = (item != null && item.title != null) ? item.title : "";
+        String cleaned = FileManagerHelper.sanitizeFileName(raw);
+        while (cleaned.startsWith(".")) {
+            cleaned = cleaned.substring(1).trim();
+        }
+        if (cleaned.isEmpty()) {
+            cleaned = "restored_" + System.currentTimeMillis() + ".mp4";
+        }
+        return cleaned;
+    }
+
     private File resolveRestoreDestination(VideoItem item) {
         File moviesDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MOVIES);
         File zynkVaultDir = new File(moviesDir, RESTORE_FOLDER_NAME);
         if (!zynkVaultDir.exists()) zynkVaultDir.mkdirs();
-        String safeTitle = (item != null && item.title != null && !item.title.trim().isEmpty())
-                ? item.title.trim()
-                : ("restored_" + System.currentTimeMillis() + ".mp4");
-        return makeUniqueDestination(new File(zynkVaultDir, safeTitle));
+        return makeUniqueDestination(new File(zynkVaultDir, sanitizedRestoreFileName(item)));
     }
 
     static File makeUniqueDestination(File target) {
@@ -1085,28 +1104,49 @@ public class VaultManager {
         File pub = new File(getPublicVaultDir(), item.vaultFileName);
         File hdr = new File(getVaultDir(), item.vaultFileName + ".hdr");
         if (pub.isFile() && hdr.isFile()) {
-            if (!restoreHeaderInPlace(pub, hdr)) return new RestoreResult(false, false, null);
+            byte[] plainHdr = decryptHeaderBytes(hdr);
+            if (plainHdr == null) return new RestoreResult(false, false, null);
             File dst = resolveRestoreDestination(item);
             if (dst.getParentFile() != null) dst.getParentFile().mkdirs();
             if (pub.renameTo(dst)) {
-                hdr.delete();
-                removeMeta(item.vaultFileName);
-                scanFileSync(dst.getAbsolutePath());
-                return new RestoreResult(true, false, RESTORE_FOLDER_NAME);
+                try (RandomAccessFile raf = new RandomAccessFile(dst, "rw")) {
+                    raf.seek(0);
+                    raf.write(plainHdr, 0, plainHdr.length);
+                    hdr.delete();
+                    removeMeta(item.vaultFileName);
+                    scanFileSync(dst.getAbsolutePath());
+                    return new RestoreResult(true, false, RESTORE_FOLDER_NAME);
+                } catch (Exception e) {
+                    if (!dst.renameTo(pub)) {
+                        dst.delete();
+                    }
+                    return new RestoreResult(false, false, null);
+                }
             }
-            try (FileChannel inCh = new FileInputStream(pub).getChannel();
-                 FileChannel outCh = new FileOutputStream(dst).getChannel()) {
-                transferAll(inCh, 0L, pub.length(), outCh);
-                pub.delete();
-                hdr.delete();
-                removeMeta(item.vaultFileName);
-                scanFileSync(dst.getAbsolutePath());
-                return new RestoreResult(true, false, RESTORE_FOLDER_NAME);
+            File tmpDst = new File(dst.getParentFile(), dst.getName() + ".restoring.tmp");
+            try (FileInputStream fis = new FileInputStream(pub);
+                 FileChannel inCh = fis.getChannel();
+                 FileOutputStream fos = new FileOutputStream(tmpDst);
+                 FileChannel outCh = fos.getChannel()) {
+                fos.write(plainHdr, 0, plainHdr.length);
+                long remaining = Math.max(0L, pub.length() - plainHdr.length);
+                if (remaining > 0L) {
+                    transferAllWithFallback(inCh, plainHdr.length, remaining, outCh, fis, fos);
+                }
+                fos.flush();
             } catch (Exception e) {
-                dst.delete();
-                reLockIfNeeded(item);
+                tmpDst.delete();
                 return new RestoreResult(false, false, null);
             }
+            if (!tmpDst.renameTo(dst)) {
+                tmpDst.delete();
+                return new RestoreResult(false, false, null);
+            }
+            pub.delete();
+            hdr.delete();
+            removeMeta(item.vaultFileName);
+            scanFileSync(dst.getAbsolutePath());
+            return new RestoreResult(true, false, RESTORE_FOLDER_NAME);
         }
         File src = new File(getVaultDir(), item.vaultFileName);
         if (!src.isFile()) return new RestoreResult(false, false, null);
@@ -1141,9 +1181,7 @@ public class VaultManager {
     }
 
     private RestoreResult restoreViaMediaStore(File src, VideoItem item) {
-        String displayName = (item.title != null && !item.title.trim().isEmpty())
-                ? item.title.trim()
-                : ("restored_" + System.currentTimeMillis() + ".mp4");
+        String displayName = sanitizedRestoreFileName(item);
         Uri collectionUri = MediaStore.Video.Media.EXTERNAL_CONTENT_URI;
         String relPath = Environment.DIRECTORY_MOVIES + "/" + RESTORE_FOLDER_NAME;
 
@@ -1281,27 +1319,29 @@ public class VaultManager {
 
     public ArrayList<VideoItem> getVaultVideos() {
         ArrayList<VideoItem> list = new ArrayList<>();
-        try {
-            JSONArray arr = new JSONArray(prefs.getString("vault_meta", "[]"));
-            for (int i = 0; i < arr.length(); i++) {
-                JSONObject o = arr.getJSONObject(i);
-                VideoItem v = new VideoItem();
-                v.title = o.optString("title");
-                v.path = o.optString("origPath");
-                v.folderName = resolveVaultFolderName(o.optString("folder", ""), v.path);
-                v.duration = o.optLong("duration");
-                v.size = o.optLong("size");
-                v.dateAdded = o.optLong("date");
-                v.dateModified = v.dateAdded;
-                v.width = o.optInt("width");
-                v.height = o.optInt("height");
-                v.isAudioOnly = o.optBoolean("audioOnly", false);
-                v.mimeType = o.optString("mimeType", null);
-                v.vaultFileName = o.optString("vaultFile");
-                v.isVaultItem = true;
-                if (new File(getVaultDir(), v.vaultFileName).isFile() || new File(getPublicVaultDir(), v.vaultFileName).isFile()) list.add(v);
-            }
-        } catch (Exception ignored) {}
+        synchronized (metaLock) {
+            try {
+                JSONArray arr = new JSONArray(prefs.getString("vault_meta", "[]"));
+                for (int i = 0; i < arr.length(); i++) {
+                    JSONObject o = arr.getJSONObject(i);
+                    VideoItem v = new VideoItem();
+                    v.title = o.optString("title");
+                    v.path = o.optString("origPath");
+                    v.folderName = resolveVaultFolderName(o.optString("folder", ""), v.path);
+                    v.duration = o.optLong("duration");
+                    v.size = o.optLong("size");
+                    v.dateAdded = o.optLong("date");
+                    v.dateModified = v.dateAdded;
+                    v.width = o.optInt("width");
+                    v.height = o.optInt("height");
+                    v.isAudioOnly = o.optBoolean("audioOnly", false);
+                    v.mimeType = o.optString("mimeType", null);
+                    v.vaultFileName = o.optString("vaultFile");
+                    v.isVaultItem = true;
+                    if (new File(getVaultDir(), v.vaultFileName).isFile() || new File(getPublicVaultDir(), v.vaultFileName).isFile()) list.add(v);
+                }
+            } catch (Exception ignored) {}
+        }
         return list;
     }
 }

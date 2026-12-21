@@ -762,4 +762,13 @@
             android:src="@drawable/ic_close_x"
             app:tint="#9E9EA4" />
     </LinearLayout>
+
+    <View
+        android:id="@+id/playerSecurityShield"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="#FF000000"
+        android:clickable="true"
+        android:focusable="true"
+        android:visibility="gone" />
 </RelativeLayout>

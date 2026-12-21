@@ -130,21 +130,21 @@ public final class NexaPlaybackEngineHolder {
         t.start();
     }
 
-    @Nullable public MPV mpv;
-    public boolean mpvInitialized = false;
-    public boolean surfaceAttached = false;
+    @Nullable public volatile MPV mpv;
+    public volatile boolean mpvInitialized = false;
+    public volatile boolean surfaceAttached = false;
 
     @Nullable public MediaSession mediaSession;
     @Nullable public AudioManager.OnAudioFocusChangeListener focusListener;
     @Nullable public Object audioFocusRequestObj;
 
-    public boolean bgServiceActive = false;
-    public boolean activityInForeground = false;
-    public boolean hasActiveSession = false;
-    public boolean hasAudioFocus = false;
-    public boolean isPausedByUser = false;
-    public boolean isMuted = false;
-    public boolean isEnded = false;
+    public volatile boolean bgServiceActive = false;
+    public volatile boolean activityInForeground = false;
+    public volatile boolean hasActiveSession = false;
+    public volatile boolean hasAudioFocus = false;
+    public volatile boolean isPausedByUser = false;
+    public volatile boolean isMuted = false;
+    public volatile boolean isEnded = false;
 
     @Nullable public String activePlayPath;
     @Nullable public String activeKeyPath;
@@ -163,8 +163,8 @@ public final class NexaPlaybackEngineHolder {
     public long audioDelayMs = 0L;
     public long subDelayMs = 0L;
     public int subSpeedPercent = 100;
-    public long totalLen = 0L;
-    public long lastPosMs = 0L;
+    public volatile long totalLen = 0L;
+    public volatile long lastPosMs = 0L;
     public int videoWidth = 0;
     public int videoHeight = 0;
     public float pixelRatio = 1.0f;
@@ -173,7 +173,8 @@ public final class NexaPlaybackEngineHolder {
     @Nullable public String externalSubtitleName;
     @Nullable public List<SubtitleCueParser.Cue> activeExternalCues;
 
-    public boolean activeIsVaultItem = false;
+    public volatile boolean activeIsVaultItem = false;
+    public volatile long activeVaultSessionGen = -1L;
     @Nullable public ParcelFileDescriptor activeVaultPfd;
     @Nullable public ParcelFileDescriptor activeContentPfd;
     @Nullable public File tempSubFile;
@@ -183,7 +184,7 @@ public final class NexaPlaybackEngineHolder {
     @Nullable public AttachedPlayerCallbacks attachedCallbacks;
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     @Nullable private Context appContext;
-    private boolean headlessMode = false;
+    private volatile boolean headlessMode = false;
     @Nullable private MPV.EventObserver headlessObserver;
 
     public String lastAppliedAf = "";
@@ -505,7 +506,7 @@ public final class NexaPlaybackEngineHolder {
     }
 
     public boolean isSessionAliveFor(@Nullable String keyPath) {
-        if (!hasActiveSession || keyPath == null || activeKeyPath == null) return false;
+        if (!hasActiveSession || isEnded || keyPath == null || activeKeyPath == null) return false;
         return keyPath.equals(activeKeyPath) && mpv != null && mpvInitialized;
     }
 
@@ -564,9 +565,14 @@ public final class NexaPlaybackEngineHolder {
         if (context == null || activeKeyPath == null || activeIsVaultItem) return;
         VideoItem item = getCurrentPlaylistItem();
         if (item != null && item.isVaultItem) return;
+        PrefsManager pm = new PrefsManager(context.getApplicationContext());
+        if (isEnded) {
+            pm.savePosition(activeKeyPath, 0L);
+            pm.setCompleted(activeKeyPath, true);
+            return;
+        }
         long pos = getCurrentPositionMs();
         long dur = getTotalDurationMs();
-        PrefsManager pm = new PrefsManager(context.getApplicationContext());
         if (dur > 0 && pos >= Math.max(0, dur - 1500L)) {
             pm.savePosition(activeKeyPath, 0L);
             pm.setCompleted(activeKeyPath, true);
@@ -594,7 +600,7 @@ public final class NexaPlaybackEngineHolder {
         }
         MPV instance = mpv;
         if (instance == null || !mpvInitialized) return;
-        if (isPlaybackRunning() || (!isPausedByUser && !isEnded)) {
+        if (isPlaybackRunning()) {
             isPausedByUser = true;
             synchronized (mpvLock) {
                 if (instance == mpv && mpvInitialized && instance.isInitialized()) {
@@ -889,6 +895,12 @@ public final class NexaPlaybackEngineHolder {
         }
         hasActiveSession = false;
         activeIsVaultItem = false;
+        activeVaultSessionGen = -1L;
+        isPausedByUser = false;
+        isEnded = false;
+        totalLen = 0L;
+        activeTitle = null;
+        activeFolderName = null;
         activePlayPath = null;
         activeKeyPath = null;
         activeExternalCues = null;

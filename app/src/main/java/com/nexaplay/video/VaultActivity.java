@@ -87,6 +87,8 @@ public class VaultActivity extends AppCompatActivity {
     private boolean vaultSortAsc = true;
 
     private final ExecutorService vaultBgExec = Executors.newSingleThreadExecutor();
+    private androidx.appcompat.app.AlertDialog activeWaitDialog = null;
+    private long vaultListLoadSeq = 0L;
     private final ArrayList<VideoItem> allVaultVideos = new ArrayList<>();
     private final ArrayList<VideoItem> visibleVaultVideos = new ArrayList<>();
     private final ArrayList<VideoItem> pickerFolderVideos = new ArrayList<>();
@@ -641,8 +643,9 @@ public class VaultActivity extends AppCompatActivity {
 
     @Override protected void onDestroy() {
         super.onDestroy();
+        dismissActiveWaitDialog();
         pinHandler.removeCallbacksAndMessages(null);
-        vaultBgExec.shutdownNow();
+        vaultBgExec.shutdown();
     }
 
     private void focusNativePinKeyboard() {
@@ -1303,7 +1306,7 @@ public class VaultActivity extends AppCompatActivity {
             final int total = targets.size();
             runOnUiThread(() -> {
                 if (isFinishing() || isDestroyed()) return;
-                if (waitDlg.isShowing()) waitDlg.dismiss();
+                dismissActiveWaitDialog();
                 selectedVaultKeys.clear();
                 MainActivity.markLibraryDirty();
                 if (restored == total) {
@@ -1344,7 +1347,7 @@ public class VaultActivity extends AppCompatActivity {
                         vault.deleteVaultByFileNames(fileNames);
                         runOnUiThread(() -> {
                             if (isFinishing() || isDestroyed()) return;
-                            if (waitDlg.isShowing()) waitDlg.dismiss();
+                            dismissActiveWaitDialog();
                             selectedVaultKeys.clear();
                             Toast.makeText(VaultActivity.this, "Deleted " + targets.size() + (targets.size() == 1 ? " file" : " files"), Toast.LENGTH_SHORT).show();
                             renderVaultView();
@@ -1470,9 +1473,16 @@ public class VaultActivity extends AppCompatActivity {
 
         if (vaultSubBarBlock != null) vaultSubBarBlock.setVisibility(View.VISIBLE);
         btnConfirmEncrypt.setVisibility(View.GONE);
-        allVaultVideos.clear();
-        allVaultVideos.addAll(vault.getVaultVideos());
-        renderVaultContentList();
+        final long loadSeq = ++vaultListLoadSeq;
+        vaultBgExec.execute(() -> {
+            final ArrayList<VideoItem> loaded = vault.getVaultVideos();
+            runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed() || !unlocked || inPickerFolders || loadSeq != vaultListLoadSeq) return;
+                allVaultVideos.clear();
+                allVaultVideos.addAll(loaded);
+                renderVaultContentList();
+            });
+        });
     }
 
     private void renderVaultContentList() {
@@ -1518,6 +1528,7 @@ public class VaultActivity extends AppCompatActivity {
                 PlaylistHolder.currentList = new ArrayList<>(visibleVaultVideos);
                 PlaylistHolder.currentIndex = pos;
                 PlaylistHolder.startInBg = false;
+                NexaPlaybackEngineHolder.get().activeVaultSessionGen = NexaApp.getSessionGeneration();
                 startActivity(new Intent(VaultActivity.this, PlayerActivity.class));
                 overridePendingTransition(R.anim.player_fade_in, 0);
             }
@@ -1562,6 +1573,7 @@ public class VaultActivity extends AppCompatActivity {
             PlaylistHolder.currentList = new ArrayList<>(visibleVaultVideos);
             PlaylistHolder.currentIndex = pos;
             PlaylistHolder.startInBg = false;
+            NexaPlaybackEngineHolder.get().activeVaultSessionGen = NexaApp.getSessionGeneration();
             startActivity(new Intent(VaultActivity.this, PlayerActivity.class));
             overridePendingTransition(R.anim.player_fade_in, 0);
         });
@@ -1570,6 +1582,7 @@ public class VaultActivity extends AppCompatActivity {
             PlaylistHolder.currentList = new ArrayList<>(visibleVaultVideos);
             PlaylistHolder.currentIndex = pos;
             PlaylistHolder.startInBg = true;
+            NexaPlaybackEngineHolder.get().activeVaultSessionGen = NexaApp.getSessionGeneration();
             startActivity(new Intent(VaultActivity.this, PlayerActivity.class));
             overridePendingTransition(R.anim.player_fade_in, 0);
         });
@@ -1579,7 +1592,7 @@ public class VaultActivity extends AppCompatActivity {
                 VaultManager.RestoreResult res = vault.restoreFromVaultDetailed(item);
                 runOnUiThread(() -> {
                     if (isFinishing() || isDestroyed()) return;
-                    if (waitDlg.isShowing()) waitDlg.dismiss();
+                    dismissActiveWaitDialog();
                     MainActivity.markLibraryDirty();
                     if (res.success) {
                         Toast.makeText(VaultActivity.this, "Restored to " + VaultManager.RESTORE_FOLDER_NAME, Toast.LENGTH_SHORT).show();
@@ -1601,7 +1614,7 @@ public class VaultActivity extends AppCompatActivity {
                             vault.deleteVaultItem(item);
                             runOnUiThread(() -> {
                                 if (isFinishing() || isDestroyed()) return;
-                                if (waitDlg.isShowing()) waitDlg.dismiss();
+                                dismissActiveWaitDialog();
                                 renderVaultView();
                             });
                         });
@@ -1641,7 +1654,7 @@ public class VaultActivity extends AppCompatActivity {
             final int failedCount = failed;
             runOnUiThread(() -> {
                 if (isFinishing() || isDestroyed()) return;
-                if (waitDlg.isShowing()) waitDlg.dismiss();
+                dismissActiveWaitDialog();
 
                 if (!removedPaths.isEmpty()) {
                     MainActivity.removeVideosFromLibraryCache(VaultActivity.this, removedPaths);
@@ -1729,8 +1742,19 @@ public class VaultActivity extends AppCompatActivity {
         return false;
     }
 
+    private void dismissActiveWaitDialog() {
+        if (activeWaitDialog != null) {
+            try {
+                if (activeWaitDialog.isShowing()) activeWaitDialog.dismiss();
+            } catch (Exception ignored) {}
+            activeWaitDialog = null;
+        }
+    }
+
     private AlertDialog showWaitDialog(String title, String message) {
-        return UiHelper.showProgressDialog(this, prefs, title, message);
+        dismissActiveWaitDialog();
+        activeWaitDialog = UiHelper.showProgressDialog(this, prefs, title, message);
+        return activeWaitDialog;
     }
 
     private boolean handleVaultBack() {

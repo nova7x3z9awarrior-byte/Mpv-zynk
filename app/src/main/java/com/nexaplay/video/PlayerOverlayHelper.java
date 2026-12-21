@@ -254,7 +254,7 @@ final class PlayerOverlayHelper {
             bs.dismiss();
             PlayerDialogsHelper.showEqualizerSheet(act, host);
         });
-        btnEq.setGravity(Gravity.END);
+        btnEq.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
         linksRow.addView(btnEq, new LinearLayout.LayoutParams(0, -2, 1f));
         root.addView(linksRow);
 
@@ -283,10 +283,19 @@ final class PlayerOverlayHelper {
         String extName = host.getExternalSubtitleName();
         boolean usingExt = host.isUsingExternalSubtitle();
         List<PlayerDialogsHelper.TrackEntry> tracks = host.getTrackEntries(false);
+        boolean extAlreadyInTracks = false;
+        if (extName != null && !extName.isEmpty() && tracks != null) {
+            for (PlayerDialogsHelper.TrackEntry td : tracks) {
+                if (td.label != null && extName.equals(td.label.trim())) {
+                    extAlreadyInTracks = true;
+                    break;
+                }
+            }
+        }
         boolean anyEmbedded = false;
         if (tracks != null) {
             for (PlayerDialogsHelper.TrackEntry td : tracks) {
-                if (!usingExt && td.selected) anyEmbedded = true;
+                if ((!usingExt || extAlreadyInTracks) && td.selected) anyEmbedded = true;
             }
         }
         boolean disabled = !usingExt && !anyEmbedded;
@@ -298,7 +307,7 @@ final class PlayerOverlayHelper {
             host.showHud("Subtitles Disabled");
         }));
 
-        if (extName != null && !extName.isEmpty()) {
+        if (extName != null && !extName.isEmpty() && !extAlreadyInTracks) {
             listCol.addView(makeRadioRow(act, extName, usingExt, accent, v -> {
                 host.selectExternalSubtitle();
                 bs.dismiss();
@@ -383,7 +392,7 @@ final class PlayerOverlayHelper {
             bs.dismiss();
             host.onOpenSubtitleAppearance();
         });
-        btnStyle.setGravity(Gravity.END);
+        btnStyle.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
         linksRow.addView(btnStyle, new LinearLayout.LayoutParams(0, -2, 1f));
         root.addView(linksRow);
 
@@ -493,8 +502,8 @@ final class PlayerOverlayHelper {
         ImageView btnRepeat = new ImageView(act);
         btnRepeat.setImageResource(R.drawable.ic_repeat);
         btnRepeat.setContentDescription("Repeat");
-        int btnSz = UiHelper.dp(act, 34);
-        int btnPad = UiHelper.dp(act, 6);
+        int btnSz = UiHelper.dp(act, 48);
+        int btnPad = UiHelper.dp(act, 13);
         btnRepeat.setPadding(btnPad, btnPad, btnPad, btnPad);
         btnRepeat.setBackgroundResource(R.drawable.bg_player_btn_press);
         headerRow.addView(btnRepeat, new LinearLayout.LayoutParams(btnSz, btnSz));
@@ -505,7 +514,7 @@ final class PlayerOverlayHelper {
         btnShuffle.setPadding(btnPad, btnPad, btnPad, btnPad);
         btnShuffle.setBackgroundResource(R.drawable.bg_player_btn_press);
         LinearLayout.LayoutParams shLp = new LinearLayout.LayoutParams(btnSz, btnSz);
-        shLp.setMarginStart(UiHelper.dp(act, 10));
+        shLp.setMarginStart(UiHelper.dp(act, 4));
         headerRow.addView(btnShuffle, shLp);
 
         root.addView(headerRow, hlp);
@@ -901,6 +910,7 @@ final class PlayerOverlayHelper {
         cbFileOnly.setTextColor(NexaTheme.textPrimary(true));
         cbFileOnly.setTypeface(NexaTheme.inter(act, 400));
         cbFileOnly.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
+        cbFileOnly.setMinimumHeight(UiHelper.dp(act, 48));
         cbFileOnly.setOnCheckedChangeListener((b, chk) -> fileOnly[0] = chk);
         root.addView(cbFileOnly);
 
@@ -911,6 +921,7 @@ final class PlayerOverlayHelper {
         cbSwAudio.setTextColor(NexaTheme.textPrimary(true));
         cbSwAudio.setTypeface(NexaTheme.inter(act, 400));
         cbSwAudio.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
+        cbSwAudio.setMinimumHeight(UiHelper.dp(act, 48));
         cbSwAudio.setOnCheckedChangeListener((b, chk) -> {
             bs.dismiss();
             host.onToggleSwAudioDecoder(chk);
@@ -928,7 +939,7 @@ final class PlayerOverlayHelper {
         LinearLayout row = new LinearLayout(act);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setMinimumHeight(UiHelper.dp(act, 42));
+        row.setMinimumHeight(UiHelper.dp(act, 48));
         row.setPadding(0, UiHelper.dp(act, 6), 0, UiHelper.dp(act, 6));
 
         FrameLayout ring = new FrameLayout(act);
@@ -975,7 +986,7 @@ final class PlayerOverlayHelper {
         LinearLayout row = new LinearLayout(act);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setMinimumHeight(UiHelper.dp(act, 40));
+        row.setMinimumHeight(UiHelper.dp(act, 48));
 
         TextView tvLbl = new TextView(act);
         tvLbl.setText(label);
@@ -984,18 +995,24 @@ final class PlayerOverlayHelper {
         tvLbl.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f);
         row.addView(tvLbl, new LinearLayout.LayoutParams(0, -2, 1f));
 
-        TextView btnMinus = makeWhiteCircleBtn(act, "\u2212", minusClick);
+        View btnMinus = makeWhiteCircleBtn(act, "\u2212", "Decrease " + label, minusClick);
         row.addView(btnMinus);
 
         valueTv.setOnClickListener(resetClick);
         row.addView(valueTv);
 
-        TextView btnPlus = makeWhiteCircleBtn(act, "+", plusClick);
+        View btnPlus = makeWhiteCircleBtn(act, "+", "Increase " + label, plusClick);
         row.addView(btnPlus);
         return row;
     }
 
-    private static TextView makeWhiteCircleBtn(PlayerActivity act, String sym, View.OnClickListener click) {
+    private static View makeWhiteCircleBtn(PlayerActivity act, String sym, String contentDesc, View.OnClickListener click) {
+        int touchSz = UiHelper.dp(act, 48);
+        FrameLayout hitBox = new FrameLayout(act);
+        hitBox.setLayoutParams(new LinearLayout.LayoutParams(touchSz, touchSz));
+        hitBox.setContentDescription(contentDesc);
+        hitBox.setOnClickListener(click);
+
         TextView tv = new TextView(act);
         tv.setText(sym);
         tv.setTextColor(NexaTheme.surfaceElevated(true));
@@ -1007,9 +1024,8 @@ final class PlayerOverlayHelper {
         bg.setColor(Color.WHITE);
         tv.setBackground(bg);
         int sz = UiHelper.dp(act, 24);
-        tv.setLayoutParams(new LinearLayout.LayoutParams(sz, sz));
-        tv.setOnClickListener(click);
-        return tv;
+        hitBox.addView(tv, new FrameLayout.LayoutParams(sz, sz, Gravity.CENTER));
+        return hitBox;
     }
 
     private static TextView makeStepperValueView(PlayerActivity act, String initText) {
@@ -1021,6 +1037,7 @@ final class PlayerOverlayHelper {
         tv.setFontFeatureSettings("tnum");
         tv.setGravity(Gravity.CENTER);
         tv.setMinWidth(UiHelper.dp(act, 68));
+        tv.setMinHeight(UiHelper.dp(act, 48));
         tv.setPadding(UiHelper.dp(act, 6), UiHelper.dp(act, 6), UiHelper.dp(act, 6), UiHelper.dp(act, 6));
         return tv;
     }
@@ -1040,7 +1057,9 @@ final class PlayerOverlayHelper {
         tv.setTextColor(accent);
         tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
         tv.setTypeface(NexaTheme.inter(act, 600));
-        tv.setPadding(0, UiHelper.dp(act, 6), 0, UiHelper.dp(act, 4));
+        tv.setGravity(Gravity.CENTER_VERTICAL);
+        tv.setMinHeight(UiHelper.dp(act, 48));
+        tv.setPadding(0, UiHelper.dp(act, 6), 0, UiHelper.dp(act, 6));
         tv.setOnClickListener(click);
         return tv;
     }

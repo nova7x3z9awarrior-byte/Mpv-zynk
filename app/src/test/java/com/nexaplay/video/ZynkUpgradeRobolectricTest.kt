@@ -1638,6 +1638,132 @@ class ZynkUpgradeRobolectricTest {
         }
         return false
     }
+
+    @Test
+    fun resumePillAndPrefsHydration_resolvesLastVideoAndNotifiesListeners() {
+        val ctx = ApplicationProvider.getApplicationContext<Context>()
+        val db = ZynkDatabase.createInMemory(ctx)
+        val rawPrefs = ctx.getSharedPreferences("zynk_resume_hydration_prefs", Context.MODE_PRIVATE)
+        rawPrefs.edit().clear().commit()
+
+        val repo = ZynkMediaRepository.createForTests(ctx, db, rawPrefs)
+        var listenerCalls = 0
+        val listener = Runnable { listenerCalls++ }
+        repo.addHydrationListener(listener)
+        repo.ensureHydratedBlocking()
+        assertTrue(repo.isHydrated())
+        assertTrue(listenerCalls >= 1)
+        repo.removeHydrationListener(listener)
+
+        val pm = PrefsManager(ctx)
+        pm.ensureRepoHydrated()
+        val videoPath = "/storage/emulated/0/Movies/resume_clip.mkv"
+        val item = VideoItem().apply {
+            path = videoPath
+            title = "resume_clip.mkv"
+            duration = 600_000L
+        }
+        pm.addHistory(videoPath, item.title)
+        pm.savePosition(videoPath, 180_000L)
+
+        // Both direct video click (getPosition + computeResumeBackstepMs) and Resume pill (resolveResumeTarget) work
+        assertEquals(180_000L, pm.getPosition(videoPath))
+        assertTrue(PrefsManager.computeResumeBackstepMs(pm.getPosition(videoPath), item.duration) > 170_000L)
+        val resolved = pm.resolveResumeTarget(null, arrayListOf(item))
+        assertNotNull(resolved)
+        assertEquals(videoPath, resolved!!.path)
+    }
+
+    @Test
+    fun detailedVideoBadges_gridDurationAndTouchTargets_bindCorrectly() {
+        val ctx = ApplicationProvider.getApplicationContext<Context>()
+        val rawPrefs = ctx.getSharedPreferences("nexa_cfg", Context.MODE_PRIVATE)
+        rawPrefs.edit().clear()
+            .putBoolean("show_video_badges", true)
+            .putBoolean("show_ext", true)
+            .commit()
+        val pm = PrefsManager(ctx)
+
+        val item4k = VideoItem().apply {
+            path = "/storage/emulated/0/Movies/uhd_demo.mkv"
+            title = "uhd_demo.mkv"
+            duration = 125_000L
+            size = 50_000_000L
+            width = 3840
+            height = 2160
+            hasSrt = true
+            dateAdded = System.currentTimeMillis() / 1000L
+        }
+        pm.setCompleted(item4k.path, true)
+
+        val themedCtx = android.view.ContextThemeWrapper(ctx, R.style.AppTheme)
+        val adapter = VideoAdapter(
+            arrayListOf(item4k),
+            HashSet(),
+            pm,
+            false,
+            true,
+            object : VideoAdapter.OnVideoAction {
+                override fun onPlay(pos: Int) {}
+                override fun onMore(item: VideoItem, anchor: android.view.View) {}
+                override fun onToggleSelect(item: VideoItem) {}
+            }
+        )
+        val parent = android.widget.FrameLayout(themedCtx)
+        val vh = adapter.onCreateViewHolder(parent, 0)
+        adapter.onBindViewHolder(vh, 0)
+
+        assertEquals(android.view.View.VISIBLE, vh.tvBadgeSrt.visibility)
+        assertEquals(android.view.View.VISIBLE, vh.tvBadge4k.visibility)
+        assertEquals(android.view.View.VISIBLE, vh.ivCompletedBadge.visibility)
+        assertEquals(android.view.View.VISIBLE, vh.tvThumbDuration.visibility)
+        assertEquals("02:05", vh.tvThumbDuration.text.toString())
+
+        // Touch target >= 48dp for more options button in both list and grid layouts
+        val min48 = UiHelper.dp(ctx, 48f)
+        val listRow = android.view.LayoutInflater.from(themedCtx).inflate(R.layout.item_video, null)
+        val listMore = listRow.findViewById<android.view.View>(R.id.btnMoreVideo)
+        assertTrue(listMore.layoutParams.width >= min48)
+        assertTrue(listMore.layoutParams.height >= min48)
+
+        val gridRow = android.view.LayoutInflater.from(themedCtx).inflate(R.layout.item_video_grid, null)
+        val gridMore = gridRow.findViewById<android.view.View>(R.id.btnMoreVideo)
+        assertTrue(gridMore.layoutParams.width >= min48)
+        assertTrue(gridMore.layoutParams.height >= min48)
+
+        // When showVideoBadges is false, SRT/4K/Completed badges hide
+        rawPrefs.edit().putBoolean("show_video_badges", false).commit()
+        adapter.submitList(listOf(item4k))
+        adapter.onBindViewHolder(vh, 0)
+        assertEquals(android.view.View.GONE, vh.tvBadgeSrt.visibility)
+        assertEquals(android.view.View.GONE, vh.tvBadge4k.visibility)
+        assertEquals(android.view.View.GONE, vh.ivCompletedBadge.visibility)
+    }
+
+    @Test
+    fun migrateVideoPrefsPath_preservesLegacyPrefsAndTrackSpecsBeforeRepoDeletion() {
+        val ctx = ApplicationProvider.getApplicationContext<Context>()
+        val rawPrefs = ctx.getSharedPreferences("nexa_cfg", Context.MODE_PRIVATE)
+        rawPrefs.edit().clear().commit()
+        val pm = PrefsManager(ctx)
+
+        val oldPath = "/storage/emulated/0/Movies/old.clip.mkv"
+        val newPath = "/storage/emulated/0/Movies/renamed.clip.mkv"
+        // Simulate legacy SharedPreferences entries that weren't in Room stateMap yet
+        rawPrefs.edit()
+            .putLong("pos_" + oldPath.hashCode(), 42_000L)
+            .putLong("lp_" + oldPath.hashCode(), 1_700_000_000L)
+            .putString("aud_trk_" + oldPath.hashCode(), "id:2")
+            .putString("sub_trk_" + oldPath.hashCode(), "EXT_FILE:/storage/emulated/0/Movies/old.clip.srt")
+            .commit()
+
+        FileManagerHelper.migrateVideoPrefsPath(pm, oldPath, newPath)
+        assertEquals(42_000L, pm.getPosition(newPath))
+        assertEquals(1_700_000_000L, pm.getLastPlayedEpoch(newPath))
+        assertEquals("id:2", pm.getSavedAudioTrackSpec(newPath))
+        assertEquals("EXT_FILE:/storage/emulated/0/Movies/old.clip.srt", pm.getSavedSubTrackSpec(newPath))
+        assertEquals(0L, pm.getPosition(oldPath))
+    }
 }
 
 

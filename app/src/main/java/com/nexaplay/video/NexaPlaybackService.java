@@ -31,12 +31,14 @@ public class NexaPlaybackService extends Service {
     public static void startOrUpdate(Context context) {
         if (context == null) return;
         NexaPlaybackEngineHolder holder = NexaPlaybackEngineHolder.get();
-        holder.bgServiceActive = true;
         Intent intent = new Intent(context.getApplicationContext(), NexaPlaybackService.class);
         intent.setAction(ACTION_UPDATE);
         try {
             ContextCompat.startForegroundService(context.getApplicationContext(), intent);
-        } catch (Exception ignored) {}
+            holder.bgServiceActive = true;
+        } catch (Exception ignored) {
+            holder.bgServiceActive = false;
+        }
     }
 
     public static void updateIfRunning(Context context) {
@@ -114,7 +116,11 @@ public class NexaPlaybackService extends Service {
             } else {
                 startForeground(NOTIFICATION_ID, notif);
             }
-        } catch (Exception ignored) {}
+            holder.bgServiceActive = true;
+        } catch (Exception ignored) {
+            holder.bgServiceActive = false;
+            stopSelf();
+        }
         return START_NOT_STICKY;
     }
 
@@ -182,7 +188,7 @@ public class NexaPlaybackService extends Service {
         PendingIntent contentIntent = PendingIntent.getActivity(
                 this, 10, openPlayer, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
 
-        boolean playing = holder.isPlaybackRunning() || (!holder.isPausedByUser && !holder.isEnded);
+        boolean playing = holder.hasActiveSession && holder.mpvInitialized && holder.isPlaybackRunning();
         String rawTitle = holder.activeTitle != null && !holder.activeTitle.isEmpty()
                 ? holder.activeTitle : getString(R.string.app_name);
         String title = holder.activeIsVaultItem ? "Private Video" : rawTitle;

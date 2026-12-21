@@ -346,6 +346,8 @@ class VideoAdapter extends RecyclerView.Adapter<VideoAdapter.VH> {
         final int accentColor;
         final boolean showExt;
         final boolean showBadges;
+        final boolean hasSrt;
+        final boolean is4k;
         final boolean isLastItem;
 
         VideoSnapshot(
@@ -380,6 +382,8 @@ class VideoAdapter extends RecyclerView.Adapter<VideoAdapter.VH> {
             this.accentColor = accentColor;
             this.showExt = showExt;
             this.showBadges = showBadges;
+            this.hasSrt = item.hasSrt;
+            this.is4k = item.is4K();
             this.isLastItem = isLastItem;
         }
 
@@ -408,6 +412,8 @@ class VideoAdapter extends RecyclerView.Adapter<VideoAdapter.VH> {
                     && accentColor == o.accentColor
                     && showExt == o.showExt
                     && showBadges == o.showBadges
+                    && hasSrt == o.hasSrt
+                    && is4k == o.is4k
                     && isLastItem == o.isLastItem;
         }
     }
@@ -665,6 +671,37 @@ class VideoAdapter extends RecyclerView.Adapter<VideoAdapter.VH> {
         }
         if (h.tvBadgeNew != null) {
             h.tvBadgeNew.setVisibility(showBadges && item.isNew() && !item.isVaultItem && !isWatched && !isCompleted ? View.VISIBLE : View.GONE);
+        }
+        if (h.tvBadgeSrt != null) {
+            boolean showSrt = showBadges && item.hasSrt && !item.isVaultItem && !item.isAudioOnly;
+            h.tvBadgeSrt.setVisibility(showSrt ? View.VISIBLE : View.GONE);
+            if (showSrt) {
+                h.tvBadgeSrt.setTextColor(accentColor);
+                h.tvBadgeSrt.setBackground(NexaTheme.roundedShape(prefs.getAccentSoftColor(), UiHelper.dp(ctx, 4)));
+            }
+        }
+        if (h.tvBadge4k != null) {
+            boolean show4k = showBadges && item.is4K() && !item.isVaultItem && !item.isAudioOnly;
+            h.tvBadge4k.setVisibility(show4k ? View.VISIBLE : View.GONE);
+            if (show4k) {
+                h.tvBadge4k.setTextColor(0xFFFFFFFF);
+                h.tvBadge4k.setBackground(NexaTheme.roundedShape(accentColor, UiHelper.dp(ctx, 4)));
+            }
+        }
+        if (h.ivCompletedBadge != null) {
+            boolean showCompleted = showBadges && isCompleted && !item.isVaultItem;
+            h.ivCompletedBadge.setVisibility(showCompleted ? View.VISIBLE : View.GONE);
+            if (showCompleted) {
+                h.ivCompletedBadge.setImageTintList(ColorStateList.valueOf(accentColor));
+            }
+        }
+        if (h.tvThumbDuration != null) {
+            if (isGrid && item.duration > 0L) {
+                h.tvThumbDuration.setText(fmt(item.duration));
+                h.tvThumbDuration.setVisibility(View.VISIBLE);
+            } else {
+                h.tvThumbDuration.setVisibility(View.GONE);
+            }
         }
         if (h.ivFavStar != null) {
             h.ivFavStar.setVisibility(!item.isVaultItem && isFav ? View.VISIBLE : View.GONE);

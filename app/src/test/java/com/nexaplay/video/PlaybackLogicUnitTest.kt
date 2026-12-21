@@ -1093,5 +1093,101 @@ class PlaybackLogicUnitTest {
         assertTrue(sc.shouldIgnoreTimeChanged(10_000L, 2_150L))
         assertFalse(sc.shouldIgnoreTimeChanged(10_000L, 2_250L))
     }
+
+    @Test
+    fun resumeFallbackSeek_avoidsDoubleSeekWithinKeyframeTolerance() {
+        // Sub-500ms never dispatches fallback seek
+        assertFalse(PlayerActivity.shouldDispatchFallbackResumeSeek(false, 400L, 0.0))
+
+        // Keyframe snapping within 15s of requested start skips second seek (prevents startup stutter)
+        assertFalse(PlayerActivity.shouldDispatchFallbackResumeSeek(true, 127_000L, 121.5))
+        assertFalse(PlayerActivity.shouldDispatchFallbackResumeSeek(true, 127_000L, 134.8))
+
+        // Ignored start (stayed at 0s) or missing/large >15s discrepancy still dispatches fallback seek
+        assertTrue(PlayerActivity.shouldDispatchFallbackResumeSeek(false, 127_000L, 127.0))
+        assertTrue(PlayerActivity.shouldDispatchFallbackResumeSeek(true, 127_000L, null))
+        assertTrue(PlayerActivity.shouldDispatchFallbackResumeSeek(true, 127_000L, Double.NaN))
+        assertTrue(PlayerActivity.shouldDispatchFallbackResumeSeek(true, 127_000L, -1.0))
+        assertTrue(PlayerActivity.shouldDispatchFallbackResumeSeek(true, 30_000L, 0.1))
+        assertTrue(PlayerActivity.shouldDispatchFallbackResumeSeek(true, 127_000L, 100.0))
+    }
+
+    @Test
+    fun resumeContracts_hardenedForPillDirectClickAndLifecycle() {
+        fun readSrc(name: String): String = listOf(
+            File("src/main/java/com/nexaplay/video/$name"),
+            File("app/src/main/java/com/nexaplay/video/$name")
+        ).first { it.exists() }.readText()
+
+        val playerSrc = readSrc("PlayerActivity.java")
+        assertTrue(playerSrc.contains("if (prefs != null) prefs.ensureRepoHydrated();"))
+        assertTrue(playerSrc.contains("boolean allowResume = launchedFromResume || prefs.getResumeBehavior() != PrefsManager.RESUME_START_OVER;"))
+        assertTrue(playerSrc.contains("launchedFromResume = false;"))
+        assertTrue(playerSrc.contains("AUTO_SAVE_INTERVAL_MS = 5000L"))
+        assertTrue(playerSrc.contains("if (!pendingResumeApplied && pendingResumeMs >= 2500L && ms < 1500L) return;"))
+        assertTrue(playerSrc.contains("if (!pendingResumeApplied && pendingResumeMs > 0L) return;"))
+        assertTrue(playerSrc.contains("if (!hasActivePlayer() || !hasStartedPlayback"))
+
+        val mainSrc = readSrc("MainActivity.java")
+        assertTrue(mainSrc.contains("prefs.addHydrationListener(repoHydrationListener)"))
+        assertTrue(mainSrc.contains("prefs.removeHydrationListener(repoHydrationListener)"))
+        assertTrue(mainSrc.contains("prefs.ensureRepoHydrated()"))
+
+        val holderSrc = readSrc("NexaPlaybackEngineHolder.java")
+        assertTrue(holderSrc.contains("if (!hasActiveSession || isEnded || keyPath == null || activeKeyPath == null) return false;"))
+    }
+
+    @Test
+    fun auditFixes_renameDotsSafSubtitlesAndSecurityContractsHold() {
+        // Rename preserves extension even when new title contains dots
+        assertEquals("Movie.Part.1.2024.mp4", FileManagerHelper.ensureExtensionIfMissing("Movie.mp4", "Movie.Part.1.2024"))
+        assertEquals("Movie.Part.1.mp4", FileManagerHelper.ensureExtensionIfMissing("Movie.mp4", "Movie.Part.1.mp4"))
+        assertEquals("Episode.S01E02.mkv", FileManagerHelper.ensureExtensionIfMissing("Episode.mkv", "Episode.S01E02"))
+
+        // SAF subtitle & primary docId resolution helpers
+        val subStems = setOf("demo_film", "movie.en")
+        assertTrue(MediaLibraryScanner.hasMatchingSafSubtitle("demo_film.mkv", subStems))
+        assertTrue(MediaLibraryScanner.hasMatchingSafSubtitle("movie.mp4", subStems))
+        assertFalse(MediaLibraryScanner.hasMatchingSafSubtitle("other.mp4", subStems))
+        assertEquals("clip", MediaLibraryScanner.extractSubtitleStemLower("Clip.SRT"))
+        assertEquals("clip.en", MediaLibraryScanner.extractSubtitleStemLower("Clip.en.ass"))
+        assertNull(MediaLibraryScanner.extractSubtitleStemLower("Clip.mp4"))
+        assertTrue(MediaLibraryScanner.resolveSafFilePathIfPrimary("primary:Movies/Clip.mp4")!!.endsWith("/Movies/Clip.mp4"))
+
+        // SW audio decoder disables spdif passthrough
+        val prefsStubOpts = MpvPlaybackConfig.buildOptions(
+            MediaProbeHelper.DECODER_HW,
+            0,
+            2,
+            false,
+            true,
+            true,
+            true,
+            "UTF-8",
+            MpvPlaybackConfig.resolveCacheProfile(false, 4L * 1024L * 1024L * 1024L, 256),
+            ""
+        )
+        assertEquals("", prefsStubOpts["audio-spdif"])
+
+        fun readSrc(name: String): String = listOf(
+            File("src/main/java/com/nexaplay/video/$name"),
+            File("app/src/main/java/com/nexaplay/video/$name")
+        ).first { it.exists() }.readText()
+
+        val playerSrc = readSrc("PlayerActivity.java")
+        assertTrue(playerSrc.contains("enforceSecurityGateIfNeeded("))
+        assertTrue(playerSrc.contains("playerSecurityShield"))
+        assertTrue(playerSrc.contains("suppressBgDetachForPicker"))
+        assertTrue(playerSrc.contains("lastPickedExternalSubCues"))
+        assertTrue(playerSrc.contains("audio-spdif"))
+
+        val holderSrc = readSrc("NexaPlaybackEngineHolder.java")
+        assertTrue(holderSrc.contains("activeVaultSessionGen"))
+        assertTrue(holderSrc.contains("volatile boolean mpvInitialized"))
+
+        val vaultSrc = readSrc("VaultManager.java")
+        assertTrue(vaultSrc.contains(".restoring.tmp"))
+        assertTrue(vaultSrc.contains("sanitizedRestoreFileName"))
+    }
 }
 

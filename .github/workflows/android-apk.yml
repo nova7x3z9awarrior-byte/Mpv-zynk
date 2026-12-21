@@ -19,7 +19,7 @@ concurrency:
 
 jobs:
   build:
-    name: Build optimized release APK only
+    name: Build release APK and run tests
     runs-on: ubuntu-latest
     timeout-minutes: 60
 
@@ -46,21 +46,38 @@ jobs:
       - name: Validate Gradle wrapper
         run: ./gradlew --version
 
+      - name: Create temporary debug signing key
+        run: >-
+          keytool -genkeypair -v -keystore debug.keystore -storepass android
+          -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048
+          -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+
       - name: Create temporary release signing key
         if: github.event_name != 'pull_request'
         run: >-
           keytool -genkeypair -v -keystore my-upload-key.jks
           -storepass "${{ github.run_id }}-zynk-store"
-          -alias upload -keypass "${{ github.run_id }}-zynk-store"
+          -alias upload -keypass "${{ github.run_id }}-zynk-key"
           -keyalg RSA -keysize 2048 -validity 10000
           -dname "CN=Zynk Player,O=Zynk,C=US"
+
+      - name: Assemble debug APK
+        run: ./gradlew --no-daemon :app:assembleDebug --stacktrace
+
+      - name: Upload debug APK
+        uses: actions/upload-artifact@v7
+        with:
+          name: zynk-player-debug-apk
+          path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+          retention-days: 14
 
       - name: Assemble optimized release APK
         if: github.event_name != 'pull_request'
         env:
           KEYSTORE_PATH: ${{ github.workspace }}/my-upload-key.jks
           STORE_PASSWORD: ${{ github.run_id }}-zynk-store
-          KEY_PASSWORD: ${{ github.run_id }}-zynk-store
+          KEY_PASSWORD: ${{ github.run_id }}-zynk-key
         run: ./gradlew --no-daemon :app:assembleRelease --stacktrace
 
       - name: Upload release APK artifact
@@ -82,3 +99,25 @@ jobs:
             --title "Zynk Player $TAG" \
             --notes "Automated optimized release build from commit ${GITHUB_SHA}.\n\nSigned with a temporary CI key. This APK installs normally, but future builds signed with a different temporary key cannot update it in place; uninstall the previous build before installing a later CI release."
 
+      - name: Run unit tests
+        id: unit-tests
+        continue-on-error: true
+        run: ./gradlew --no-daemon :app:testDebugUnitTest --stacktrace
+
+      - name: Upload unit test report
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: zynk-player-unit-test-report
+          path: app/build/reports/tests/testDebugUnitTest/
+          if-no-files-found: ignore
+          retention-days: 7
+
+      - name: Report test status
+        if: always()
+        run: |
+          if [ "${{ steps.unit-tests.outcome }}" = "success" ]; then
+            echo "Unit tests passed."
+          else
+            echo "::warning::Unit tests failed or could not download a Robolectric artifact. APK build completed independently; inspect the uploaded test report."
+          fi

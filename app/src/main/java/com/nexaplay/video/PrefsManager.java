@@ -25,6 +25,10 @@ public class PrefsManager {
         repo = com.nexaplay.video.data.ZynkMediaRepository.getInstance(appCtx);
     }
 
+    public void ensureRepoHydrated() { if (!repo.isHydrated()) repo.ensureHydratedBlocking(); }
+    public void addHydrationListener(Runnable listener) { if (listener != null) repo.addHydrationListener(listener); }
+    public void removeHydrationListener(Runnable listener) { if (listener != null) repo.removeHydrationListener(listener); }
+
     public SharedPreferences raw() { return p; }
     public static final int ACCENT_ORANGE = 0;
     public static final int[] ACCENT_COLORS = {
@@ -923,6 +927,18 @@ public class PrefsManager {
             }
             ed.apply();
         } catch (Exception ignored) {}
+    }
+
+    public void clearVideoLegacyKeys(String path) {
+        if (path == null) return;
+        int hash = path.hashCode();
+        p.edit()
+                .remove("pos_" + hash)
+                .remove("lp_" + hash)
+                .remove("aud_trk_" + hash)
+                .remove("sub_trk_" + hash)
+                .remove("fdec_" + hash)
+                .apply();
     }
 
     public int getHomeViewMode() {

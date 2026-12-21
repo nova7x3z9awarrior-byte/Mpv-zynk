@@ -342,6 +342,7 @@ public final class MpvPlaybackConfig {
         opts.put("volume-max", "200");
         if (swAudioDecoder) {
             opts.put("ad-lavc-threads", "0");
+            opts.put("audio-spdif", "");
         }
 
         // Buffering & demuxer cache (Neo-x defaults on standard RAM devices)

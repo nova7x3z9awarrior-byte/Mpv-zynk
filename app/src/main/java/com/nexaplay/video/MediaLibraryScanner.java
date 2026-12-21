@@ -4,6 +4,7 @@ import android.content.Context;
 import android.database.Cursor;
 import android.net.Uri;
 import android.os.Build;
+import android.os.Environment;
 import android.provider.DocumentsContract;
 import android.provider.MediaStore;
 import org.json.JSONArray;
@@ -81,6 +82,7 @@ public final class MediaLibraryScanner {
         ArrayList<VideoItem> scanned = new ArrayList<>();
         LinkedHashMap<String, FolderItem> folderMap = new LinkedHashMap<>();
         HashSet<String> seenKeys = new HashSet<>();
+        HashSet<String> mediaStoreNsKeys = new HashSet<>();
         HashMap<String, Boolean> nomediaCache = new HashMap<>();
         HashMap<String, HashSet<String>> dirFilesCache = new HashMap<>();
 
@@ -115,14 +117,22 @@ public final class MediaLibraryScanner {
                     File f = new File(path);
                     String folderName = c.getString(7) != null ? c.getString(7) : "Storage";
                     if (shouldSkipFile(f, folderName, excluded, showHidden, nomediaCache, dirFilesCache)) continue;
-                    if (!seenKeys.add(dedupKey(path, f.getName(), c.getLong(4)))) continue;
+                    long size = Math.max(0L, c.getLong(4));
+                    if (!seenKeys.add(dedupKey(path, f.getName(), size))) continue;
+                    String nsKey = nsDedupKey(f.getName(), size);
+                    if (nsKey != null) mediaStoreNsKeys.add(nsKey);
+                    String title = c.getString(1);
+                    if (title != null && !title.equalsIgnoreCase(f.getName())) {
+                        String titleNsKey = nsDedupKey(title, size);
+                        if (titleNsKey != null) mediaStoreNsKeys.add(titleNsKey);
+                    }
 
                     VideoItem v = new VideoItem();
                     v.id = c.getString(0);
-                    v.title = c.getString(1) != null ? c.getString(1) : f.getName();
+                    v.title = title != null ? title : f.getName();
                     v.path = path;
                     v.duration = Math.max(0L, c.getLong(3));
-                    v.size = Math.max(0L, c.getLong(4));
+                    v.size = size;
                     v.dateAdded = Math.max(0L, c.getLong(5));
                     v.dateModified = Math.max(0L, c.getLong(6));
                     v.folderName = folderName;
@@ -152,13 +162,29 @@ public final class MediaLibraryScanner {
                 Uri treeUri = Uri.parse(entry.treeUri);
                 String rootDocId = DocumentsContract.getTreeDocumentId(treeUri);
                 scanSafDirectoryRecursive(ctx, treeUri, rootDocId, entry.displayName,
-                        excluded, showHidden, seenKeys, scanned, folderMap, 0);
+                        excluded, showHidden, seenKeys, mediaStoreNsKeys, scanned, folderMap, 0);
             } catch (Exception ignored) {}
         }
 
         ArrayList<FolderItem> folders = new ArrayList<>(folderMap.values());
         saveCacheToDisk(ctx, scanned);
         return new ScanResult(scanned, folders, false);
+    }
+
+    private static final class SafCandidate {
+        final String docId;
+        final String name;
+        final String mime;
+        final long size;
+        final long modMs;
+
+        SafCandidate(String docId, String name, String mime, long size, long modMs) {
+            this.docId = docId;
+            this.name = name;
+            this.mime = mime;
+            this.size = size;
+            this.modMs = modMs;
+        }
     }
 
     private static void scanSafDirectoryRecursive(
@@ -169,6 +195,7 @@ public final class MediaLibraryScanner {
             Set<String> excluded,
             boolean showHidden,
             HashSet<String> seenKeys,
+            HashSet<String> mediaStoreNsKeys,
             ArrayList<VideoItem> scanned,
             LinkedHashMap<String, FolderItem> folderMap,
             int depth) {
@@ -181,6 +208,9 @@ public final class MediaLibraryScanner {
                 DocumentsContract.Document.COLUMN_SIZE,
                 DocumentsContract.Document.COLUMN_LAST_MODIFIED
         };
+        ArrayList<String[]> subDirs = new ArrayList<>();
+        HashSet<String> safSubStemsLower = new HashSet<>();
+        ArrayList<SafCandidate> videoCandidates = new ArrayList<>();
         try (Cursor c = ctx.getContentResolver().query(childrenUri, proj, null, null, null)) {
             if (c == null) return;
             while (c.moveToNext()) {
@@ -193,34 +223,60 @@ public final class MediaLibraryScanner {
                 if (!showHidden && (name.startsWith(".") || ".nomedia".equalsIgnoreCase(name))) continue;
 
                 if (DocumentsContract.Document.MIME_TYPE_DIR.equals(mime)) {
-                    if (!excluded.contains(name)) {
-                        scanSafDirectoryRecursive(ctx, treeUri, docId, name, excluded, showHidden, seenKeys, scanned, folderMap, depth + 1);
+                    if (excluded == null || !excluded.contains(name)) {
+                        subDirs.add(new String[]{docId, name});
                     }
                     continue;
                 }
 
-                if (!isVideoFileNameOrMime(name, mime)) continue;
-                if (excluded.contains(folderDisplayName)) continue;
+                String subStem = extractSubtitleStemLower(name);
+                if (subStem != null) {
+                    safSubStemsLower.add(subStem);
+                    continue;
+                }
 
-                Uri docUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, docId);
-                String uriStr = docUri.toString();
-                if (!seenKeys.add(dedupKey(uriStr, name, size))) continue;
-
-                VideoItem item = new VideoItem();
-                item.id = null;
-                item.title = name;
-                item.path = uriStr;
-                item.safTreeUri = treeUri.toString();
-                item.folderName = folderDisplayName;
-                item.mimeType = mime;
-                item.size = size;
-                item.dateModified = modMs / 1000L;
-                item.dateAdded = item.dateModified;
-                item.isAudioOnly = false;
-
-                addToFolderMap(scanned, folderMap, item, treeUri.toString(), true);
+                if (isVideoFileNameOrMime(name, mime)) {
+                    videoCandidates.add(new SafCandidate(docId, name, mime, size, modMs));
+                }
             }
         } catch (Exception ignored) {}
+
+        for (String[] dir : subDirs) {
+            scanSafDirectoryRecursive(ctx, treeUri, dir[0], dir[1],
+                    excluded, showHidden, seenKeys, mediaStoreNsKeys, scanned, folderMap, depth + 1);
+        }
+
+        if (excluded != null && excluded.contains(folderDisplayName)) return;
+
+        for (SafCandidate cand : videoCandidates) {
+            String resolvedPath = resolveSafFilePathIfPrimary(cand.docId);
+            if (resolvedPath != null && seenKeys.contains("p:" + resolvedPath)) {
+                continue;
+            }
+            String nsKey = nsDedupKey(cand.name, cand.size);
+            if (nsKey != null && mediaStoreNsKeys.contains(nsKey)) {
+                continue;
+            }
+            Uri docUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, cand.docId);
+            String uriStr = docUri.toString();
+            if (!seenKeys.add(dedupKey(uriStr, cand.name, cand.size))) continue;
+
+            VideoItem item = new VideoItem();
+            item.id = null;
+            item.title = cand.name;
+            item.path = uriStr;
+            item.safTreeUri = treeUri.toString();
+            item.folderName = folderDisplayName;
+            item.mimeType = cand.mime;
+            item.size = cand.size;
+            item.dateModified = cand.modMs / 1000L;
+            item.dateAdded = item.dateModified;
+            item.isAudioOnly = false;
+            item.hasSrt = hasMatchingSafSubtitle(cand.name, safSubStemsLower)
+                    || (resolvedPath != null && hasLocalSubtitle(resolvedPath, null));
+
+            addToFolderMap(scanned, folderMap, item, treeUri.toString(), true);
+        }
     }
 
     private static void addToFolderMap(
@@ -307,14 +363,56 @@ public final class MediaLibraryScanner {
         return set;
     }
 
+    static String nsDedupKey(String fileName, long sizeBytes) {
+        String cleanName = fileName == null ? "" : fileName.trim().toLowerCase(Locale.US);
+        if (!cleanName.isEmpty() && sizeBytes > 0L) {
+            return "ns:" + cleanName + ":" + sizeBytes;
+        }
+        return null;
+    }
+
+    static String resolveSafFilePathIfPrimary(String docId) {
+        if (docId == null || !docId.startsWith("primary:")) return null;
+        String rel = docId.substring("primary:".length());
+        while (rel.startsWith("/")) rel = rel.substring(1);
+        File ext = null;
+        try {
+            ext = Environment.getExternalStorageDirectory();
+        } catch (Exception ignored) {}
+        String base = ext != null ? ext.getAbsolutePath() : "/storage/emulated/0";
+        return rel.isEmpty() ? base : (base + "/" + rel);
+    }
+
+    static String extractSubtitleStemLower(String fileName) {
+        if (fileName == null || fileName.isEmpty()) return null;
+        String low = fileName.toLowerCase(Locale.US);
+        for (String ext : new String[]{".srt", ".ass", ".ssa", ".vtt", ".sub"}) {
+            if (low.endsWith(ext) && low.length() > ext.length()) {
+                return low.substring(0, low.length() - ext.length());
+            }
+        }
+        return null;
+    }
+
+    static boolean hasMatchingSafSubtitle(String videoFileName, Set<String> safSubStemsLower) {
+        if (videoFileName == null || safSubStemsLower == null || safSubStemsLower.isEmpty()) return false;
+        int dot = videoFileName.lastIndexOf('.');
+        String stem = (dot > 0 ? videoFileName.substring(0, dot) : videoFileName).toLowerCase(Locale.US);
+        if (stem.isEmpty()) return false;
+        if (safSubStemsLower.contains(stem)) return true;
+        String prefix = stem + ".";
+        for (String subStem : safSubStemsLower) {
+            if (subStem != null && subStem.startsWith(prefix)) return true;
+        }
+        return false;
+    }
+
     static String dedupKey(String pathOrUri, String fileName, long sizeBytes) {
         if (pathOrUri != null && !pathOrUri.startsWith("content://")) {
             return "p:" + pathOrUri;
         }
-        String cleanName = fileName == null ? "" : fileName.toLowerCase(Locale.US);
-        if (!cleanName.isEmpty() && sizeBytes > 0) {
-            return "ns:" + cleanName + ":" + sizeBytes;
-        }
+        String ns = nsDedupKey(fileName, sizeBytes);
+        if (ns != null) return ns;
         return "u:" + pathOrUri;
     }
 

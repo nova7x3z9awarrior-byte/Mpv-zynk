@@ -138,8 +138,8 @@ final class PlayerDialogsHelper {
             btn.setTypeface(Typeface.DEFAULT_BOLD);
             btn.setGravity(Gravity.CENTER);
             btn.setSingleLine(true);
-            btn.setMinimumHeight(UiHelper.dp(act, 36));
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, UiHelper.dp(act, 36), 1f);
+            btn.setMinimumHeight(UiHelper.dp(act, 48));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, UiHelper.dp(act, 48), 1f);
             int m = UiHelper.dp(act, 3);
             lp.setMargins(m, 0, m, 0);
             btn.setOnClickListener(v -> {
@@ -454,7 +454,8 @@ final class PlayerDialogsHelper {
         int[] rots = {0, 90, 180, 270};
         for (int deg : rots) {
             TextView chip = makeChip(act, deg + "°", curRot == deg, accent);
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, UiHelper.dp(act, 32), 1f);
+            chip.setMinimumHeight(UiHelper.dp(act, 48));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, UiHelper.dp(act, 48), 1f);
             lp.setMargins(UiHelper.dp(act, 3), 0, UiHelper.dp(act, 3), 0);
             chip.setOnClickListener(v -> {
                 host.onVideoRotationChanged(deg);
@@ -483,7 +484,9 @@ final class PlayerDialogsHelper {
         deintLbl.setText("Deinterlace: " + new String[]{"Off", "Auto", "On"}[deint[0]]);
         deintLbl.setTextColor(0xFFF1F3F7);
         deintLbl.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
-        deintLbl.setPadding(UiHelper.dp(act, 4), UiHelper.dp(act, 6), UiHelper.dp(act, 4), UiHelper.dp(act, 4));
+        deintLbl.setGravity(Gravity.CENTER_VERTICAL);
+        deintLbl.setMinimumHeight(UiHelper.dp(act, 48));
+        deintLbl.setPadding(UiHelper.dp(act, 4), UiHelper.dp(act, 6), UiHelper.dp(act, 4), UiHelper.dp(act, 6));
         deintLbl.setOnClickListener(v -> {
             deint[0] = (deint[0] + 1) % 3;
             deintLbl.setText("Deinterlace: " + new String[]{"Off", "Auto", "On"}[deint[0]]);
@@ -501,7 +504,7 @@ final class PlayerDialogsHelper {
             bs.dismiss();
             host.onVideoFilterChanged();
         });
-        LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(0, UiHelper.dp(act, 38), 1f);
+        LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(0, UiHelper.dp(act, 48), 1f);
         rlp.setMarginEnd(UiHelper.dp(act, 8));
         btnRow.addView(btnReset, rlp);
 
@@ -511,7 +514,7 @@ final class PlayerDialogsHelper {
             bs.dismiss();
             host.onVideoFilterChanged();
         });
-        btnRow.addView(btnApply, new LinearLayout.LayoutParams(0, UiHelper.dp(act, 38), 1.5f));
+        btnRow.addView(btnApply, new LinearLayout.LayoutParams(0, UiHelper.dp(act, 48), 1.5f));
         body.addView(btnRow);
 
         scroll.addView(body);
@@ -640,7 +643,7 @@ final class PlayerDialogsHelper {
             TextView chip = makeChip(act, spVal + "sp", prefs.getSubSize() == spVal, accent);
             chip.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
             quickChips[i] = chip;
-            LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(0, UiHelper.dp(act, 32), 1f);
+            LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(0, UiHelper.dp(act, 48), 1f);
             if (i < quickSp.length - 1) clp.setMarginEnd(UiHelper.dp(act, 6));
             chip.setOnClickListener(v -> {
                 prefs.setSubSize(spVal);
@@ -740,13 +743,13 @@ final class PlayerDialogsHelper {
             host.onSubtitlePreviewChanged();
             host.showHud("Subtitle position reset");
         });
-        LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(0, UiHelper.dp(act, 38), 1f);
+        LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(0, UiHelper.dp(act, 48), 1f);
         rlp.setMarginEnd(UiHelper.dp(act, 8));
         btnRow.addView(btnResetPos, rlp);
 
         TextView btnApply = makeChip(act, "Done", true, accent);
         btnApply.setOnClickListener(v -> bs.dismiss());
-        btnRow.addView(btnApply, new LinearLayout.LayoutParams(0, UiHelper.dp(act, 38), 1.5f));
+        btnRow.addView(btnApply, new LinearLayout.LayoutParams(0, UiHelper.dp(act, 48), 1.5f));
         body.addView(btnRow, blp);
 
         scroll.addView(body);
@@ -796,6 +799,8 @@ final class PlayerDialogsHelper {
         actionRow.setTextColor(accent);
         actionRow.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
         actionRow.setTypeface(NexaTheme.inter(act, 600));
+        actionRow.setGravity(Gravity.CENTER_VERTICAL);
+        actionRow.setMinimumHeight(UiHelper.dp(act, 48));
         actionRow.setPadding(UiHelper.dp(act, 4), UiHelper.dp(act, 4), UiHelper.dp(act, 4), UiHelper.dp(act, 8));
         actionRow.setOnClickListener(v -> {
             int next = (prefs.getSleepTimerAction() + 1) % 2;
@@ -820,7 +825,7 @@ final class PlayerDialogsHelper {
             row.setTextColor(rowSelected ? accent : 0xFFF1F3F7);
             row.setTypeface(NexaTheme.inter(act, rowSelected ? 600 : 400));
             row.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
-            row.setMinimumHeight(UiHelper.dp(act, 40));
+            row.setMinimumHeight(UiHelper.dp(act, 48));
             row.setGravity(Gravity.CENTER_VERTICAL);
             row.setPadding(UiHelper.dp(act, 6), UiHelper.dp(act, 6), UiHelper.dp(act, 6), UiHelper.dp(act, 6));
             row.setOnClickListener(v -> {
@@ -925,7 +930,7 @@ final class PlayerDialogsHelper {
         cb.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
         cb.setChecked(checked);
         cb.setButtonTintList(ColorStateList.valueOf(accent));
-        cb.setMinimumHeight(UiHelper.dp(act, 38));
+        cb.setMinimumHeight(UiHelper.dp(act, 48));
         cb.setOnCheckedChangeListener((b, chk) -> onToggle.accept(chk));
         return cb;
     }
@@ -965,7 +970,7 @@ final class PlayerDialogsHelper {
             c.setPadding(padH, 0, padH, 0);
             chips[i] = c;
 
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, UiHelper.dp(act, 36), 1f);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, UiHelper.dp(act, 48), 1f);
             if (i % cols != cols - 1) lp.setMarginEnd(gapH);
             c.setOnClickListener(v -> {
                 for (int j = 0; j < chips.length; j++) {

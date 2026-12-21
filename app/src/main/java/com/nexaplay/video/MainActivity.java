@@ -125,6 +125,24 @@ public class MainActivity extends AppCompatActivity {
         if (isFinishing() || isDestroyed() || !hasPerm()) return;
         loadVideos(true);
     };
+    private final Runnable repoHydrationListener = this::onRepoHydrated;
+
+    private void onRepoHydrated() {
+        mainHandler.post(() -> {
+            if (isFinishing() || isDestroyed() || prefs == null) return;
+            if (navMode == 0 && hasPerm()) {
+                updateResumeFabVisibility();
+                if (category == 2 || category == 7 || category == 8) {
+                    renderLocal();
+                } else if (recyclerView != null && recyclerView.getAdapter() instanceof VideoAdapter) {
+                    VideoAdapter va = (VideoAdapter) recyclerView.getAdapter();
+                    VideoItem resumeTarget = prefs.resolveResumeTarget(openFolder, allVideos);
+                    va.setActiveResumePath(resumeTarget != null ? resumeTarget.path : null);
+                    va.submitList(filteredVideos);
+                }
+            }
+        });
+    }
     private boolean searchHasText = false, sortAsc = true, suppressSearchEvent = false;
     private boolean pullingDown = false, pullTriggered = false;
     private float pullStartX = 0f, pullStartY = 0f;
@@ -141,6 +159,10 @@ public class MainActivity extends AppCompatActivity {
 
     public static void lockAppSession() {
         appSessionUnlocked = false;
+    }
+
+    public static void markAppSessionUnlocked() {
+        appSessionUnlocked = true;
     }
 
     public static boolean isAppSessionUnlocked() {
@@ -372,6 +394,7 @@ public class MainActivity extends AppCompatActivity {
     @Override protected void onCreate(Bundle savedInstanceState) {
         setTheme(R.style.AppTheme);
         prefs = new PrefsManager(this);
+        prefs.addHydrationListener(repoHydrationListener);
         loadSortForCurrentScope();
         lastAppliedDark = prefs.isDarkMode();
         lastAppliedAccent = prefs.getAccentIndex();
@@ -1732,6 +1755,9 @@ public class MainActivity extends AppCompatActivity {
         hideExitToastPillImmediate();
         dismissAllFilesDialog();
         mainHandler.removeCallbacks(debouncedMediaRefresh);
+        if (prefs != null) {
+            prefs.removeHydrationListener(repoHydrationListener);
+        }
         if (mediaObserver != null) {
             try { getContentResolver().unregisterContentObserver(mediaObserver); } catch (Exception ignored) {}
             mediaObserver = null;
@@ -3715,6 +3741,9 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void resumeLast() {
+        if (prefs != null) {
+            prefs.ensureRepoHydrated();
+        }
         VideoItem target = prefs.resolveResumeTarget(openFolder, allVideos);
         if (target == null) {
             Toast.makeText(this, openFolder != null ? "No recent video in this folder" : "No recent video", Toast.LENGTH_SHORT).show();

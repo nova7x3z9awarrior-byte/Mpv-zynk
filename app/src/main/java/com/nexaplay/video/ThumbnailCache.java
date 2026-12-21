@@ -17,6 +17,11 @@ public final class ThumbnailCache {
     private static final long MAX_DISK_CACHE_BYTES = 64L * 1024L * 1024L;
     private static final String DIR_NAME = "thumbs";
 
+    private static final int TRIM_WRITE_INTERVAL = 20;
+    private static final long TRIM_BYTES_INTERVAL = 2L * 1024L * 1024L;
+    private static int pendingTrimWrites = 0;
+    private static long pendingTrimBytes = 0L;
+
     private static final ExecutorService DISK_WRITE_EXEC = Executors.newSingleThreadExecutor(r -> {
         Thread t = new Thread(r, "zynk-thumb-disk");
         t.setDaemon(true);
@@ -101,12 +106,22 @@ public final class ThumbnailCache {
             }
             //noinspection ResultOfMethodCallIgnored
             tmp.renameTo(dest);
-            trimDiskCacheIfNeeded(dir, MAX_DISK_CACHE_BYTES);
+            maybeTrimDiskCache(dir, dest.length());
         } catch (Exception ignored) {
             if (tmp.exists()) {
                 //noinspection ResultOfMethodCallIgnored
                 tmp.delete();
             }
+        }
+    }
+
+    private static synchronized void maybeTrimDiskCache(File dir, long writtenBytes) {
+        pendingTrimWrites++;
+        pendingTrimBytes += Math.max(0L, writtenBytes);
+        if (pendingTrimWrites >= TRIM_WRITE_INTERVAL || pendingTrimBytes >= TRIM_BYTES_INTERVAL) {
+            pendingTrimWrites = 0;
+            pendingTrimBytes = 0L;
+            trimDiskCacheIfNeeded(dir, MAX_DISK_CACHE_BYTES);
         }
     }
 
@@ -144,6 +159,10 @@ public final class ThumbnailCache {
 
     public static void clearDiskCache(Context ctx) {
         if (ctx == null) return;
+        synchronized (ThumbnailCache.class) {
+            pendingTrimWrites = 0;
+            pendingTrimBytes = 0L;
+        }
         File[] files = getCacheDir(ctx).listFiles();
         if (files == null) return;
         for (File f : files) {
