@@ -90,4 +90,14 @@ public class NexaApp extends Application {
             if (prev != null) prev.uncaughtException(t, e);
         });
     }
+
+    @Override
+    public void onTrimMemory(int level) {
+        super.onTrimMemory(level);
+        if (level >= TRIM_MEMORY_RUNNING_CRITICAL || level >= TRIM_MEMORY_BACKGROUND) {
+            VideoAdapter.clearThumbnailMemoryCache();
+        } else if (level >= TRIM_MEMORY_RUNNING_LOW || level >= TRIM_MEMORY_MODERATE) {
+            VideoAdapter.trimThumbnailMemoryCache();
+        }
+    }
 }

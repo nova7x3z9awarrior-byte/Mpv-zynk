@@ -21,7 +21,6 @@ import java.util.Locale;
 import java.util.Set;
 
 public final class MediaLibraryScanner {
-    private static final String CACHE_FILE = "library_cache_v2.json";
 
     public static final int SORT_NAME = 0;       // Name A-Z / Z-A via sortAsc
     public static final int SORT_DATE_ADDED = 1; // Date Added
@@ -107,9 +106,12 @@ public final class MediaLibraryScanner {
                         MediaStore.Video.Media.WIDTH, MediaStore.Video.Media.HEIGHT,
                         MediaStore.Video.Media.MIME_TYPE};
 
+        String videoSel = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
+                ? (MediaStore.Video.Media.IS_PENDING + "=0")
+                : null;
         try (Cursor c = ctx.getContentResolver().query(
                 MediaStore.Video.Media.EXTERNAL_CONTENT_URI,
-                videoProj, null, null, MediaStore.Video.Media.DATE_ADDED + " DESC")) {
+                videoProj, videoSel, null, MediaStore.Video.Media.DATE_ADDED + " DESC")) {
             if (c != null) {
                 while (c.moveToNext()) {
                     String path = c.getString(2);
@@ -161,8 +163,9 @@ public final class MediaLibraryScanner {
             try {
                 Uri treeUri = Uri.parse(entry.treeUri);
                 String rootDocId = DocumentsContract.getTreeDocumentId(treeUri);
+                HashSet<String> visitedDocIds = new HashSet<>();
                 scanSafDirectoryRecursive(ctx, treeUri, rootDocId, entry.displayName,
-                        excluded, showHidden, seenKeys, mediaStoreNsKeys, scanned, folderMap, 0);
+                        excluded, showHidden, seenKeys, mediaStoreNsKeys, scanned, folderMap, 0, visitedDocIds);
             } catch (Exception ignored) {}
         }
 
@@ -198,8 +201,9 @@ public final class MediaLibraryScanner {
             HashSet<String> mediaStoreNsKeys,
             ArrayList<VideoItem> scanned,
             LinkedHashMap<String, FolderItem> folderMap,
-            int depth) {
-        if (depth > 3) return;
+            int depth,
+            HashSet<String> visitedDocIds) {
+        if (depth > 8 || parentDocId == null || !visitedDocIds.add(parentDocId)) return;
         Uri childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, parentDocId);
         String[] proj = new String[]{
                 DocumentsContract.Document.COLUMN_DOCUMENT_ID,
@@ -243,7 +247,7 @@ public final class MediaLibraryScanner {
 
         for (String[] dir : subDirs) {
             scanSafDirectoryRecursive(ctx, treeUri, dir[0], dir[1],
-                    excluded, showHidden, seenKeys, mediaStoreNsKeys, scanned, folderMap, depth + 1);
+                    excluded, showHidden, seenKeys, mediaStoreNsKeys, scanned, folderMap, depth + 1, visitedDocIds);
         }
 
         if (excluded != null && excluded.contains(folderDisplayName)) return;
@@ -400,28 +404,35 @@ public final class MediaLibraryScanner {
         String stem = (dot > 0 ? videoFileName.substring(0, dot) : videoFileName).toLowerCase(Locale.US);
         if (stem.isEmpty()) return false;
         if (safSubStemsLower.contains(stem)) return true;
-        String prefix = stem + ".";
+        String dotPrefix = stem + ".";
+        String underPrefix = stem + "_";
+        String dashPrefix = stem + "-";
         for (String subStem : safSubStemsLower) {
-            if (subStem != null && subStem.startsWith(prefix)) return true;
+            if (subStem != null && (subStem.startsWith(dotPrefix)
+                    || subStem.startsWith(underPrefix)
+                    || subStem.startsWith(dashPrefix))) return true;
         }
         return false;
     }
 
     static String dedupKey(String pathOrUri, String fileName, long sizeBytes) {
-        if (pathOrUri != null && !pathOrUri.startsWith("content://")) {
-            return "p:" + pathOrUri;
+        if (pathOrUri != null && !pathOrUri.isEmpty()) {
+            return pathOrUri.startsWith("content://") ? "u:" + pathOrUri : "p:" + pathOrUri;
         }
         String ns = nsDedupKey(fileName, sizeBytes);
-        if (ns != null) return ns;
-        return "u:" + pathOrUri;
+        return ns != null ? ns : "u:";
     }
 
     static boolean isVideoFileNameOrMime(String name, String mime) {
         if (mime != null && mime.startsWith("video/")) return true;
+        if (name == null) return false;
         String low = name.toLowerCase(Locale.US);
         return low.endsWith(".mp4") || low.endsWith(".mkv") || low.endsWith(".webm")
                 || low.endsWith(".avi") || low.endsWith(".mov") || low.endsWith(".flv")
-                || low.endsWith(".ts") || low.endsWith(".m4v") || low.endsWith(".3gp") || low.endsWith(".wmv");
+                || low.endsWith(".ts") || low.endsWith(".m4v") || low.endsWith(".3gp") || low.endsWith(".wmv")
+                || low.endsWith(".mpg") || low.endsWith(".mpeg") || low.endsWith(".mts")
+                || low.endsWith(".m2ts") || low.endsWith(".vob") || low.endsWith(".ogv")
+                || low.endsWith(".rmvb") || low.endsWith(".divx");
     }
 
     static boolean hasLocalSubtitle(String path) {
@@ -439,8 +450,23 @@ public final class MediaLibraryScanner {
                     String name = f.getName();
                     int nameDot = name.lastIndexOf('.');
                     String baseLower = (nameDot > 0 ? name.substring(0, nameDot) : name).toLowerCase(Locale.US);
-                    for (String ext : new String[]{".srt", ".ass", ".ssa", ".vtt", ".sub"}) {
+                    if (baseLower.isEmpty()) return false;
+                    String dotPrefix = baseLower + ".";
+                    String underPrefix = baseLower + "_";
+                    String dashPrefix = baseLower + "-";
+                    String[] exts = {".srt", ".ass", ".ssa", ".vtt", ".sub"};
+                    for (String ext : exts) {
                         if (files.contains(baseLower + ext)) return true;
+                    }
+                    for (String fn : files) {
+                        if (fn == null) continue;
+                        if (fn.startsWith(dotPrefix) || fn.startsWith(underPrefix) || fn.startsWith(dashPrefix)) {
+                            for (String ext : exts) {
+                                if (fn.endsWith(ext) && fn.length() > baseLower.length() + 1 + ext.length()) {
+                                    return true;
+                                }
+                            }
+                        }
                     }
                     return false;
                 }
@@ -455,6 +481,21 @@ public final class MediaLibraryScanner {
     }
 
     public static void sortVideos(ArrayList<VideoItem> list, int sortMode, boolean asc, PrefsManager prefs) {
+        if (sortMode == SORT_LAST_PLAYED && prefs != null) {
+            final HashMap<String, Long> epochCache = new HashMap<>(Math.max(16, list.size() * 2));
+            for (VideoItem v : list) {
+                if (v != null && v.path != null && !epochCache.containsKey(v.path)) {
+                    epochCache.put(v.path, prefs.getLastPlayedEpoch(v.path));
+                }
+            }
+            Collections.sort(list, (a, b) -> {
+                long la = (a != null && a.path != null) ? epochCache.getOrDefault(a.path, 0L) : 0L;
+                long lb = (b != null && b.path != null) ? epochCache.getOrDefault(b.path, 0L) : 0L;
+                int c = Long.compare(la, lb);
+                return asc ? c : -c;
+            });
+            return;
+        }
         Collections.sort(list, (a, b) -> {
             int c;
             switch (sortMode) {
@@ -471,9 +512,7 @@ public final class MediaLibraryScanner {
                     c = Long.compare(Math.max(a.dateModified, a.dateAdded), Math.max(b.dateModified, b.dateAdded));
                     break;
                 case SORT_LAST_PLAYED:
-                    long la = prefs != null ? prefs.getLastPlayedEpoch(a.path) : 0L;
-                    long lb = prefs != null ? prefs.getLastPlayedEpoch(b.path) : 0L;
-                    c = Long.compare(la, lb);
+                    c = 0;
                     break;
                 case SORT_NAME:
                 default:
@@ -487,7 +526,14 @@ public final class MediaLibraryScanner {
     }
 
     public static ArrayList<VideoItem> filterVideos(ArrayList<VideoItem> src, String query, FilterSpec spec) {
+        return filterVideos(src, query, spec, null);
+    }
+
+    public static ArrayList<VideoItem> filterVideos(ArrayList<VideoItem> src, String query, FilterSpec spec, PrefsManager prefs) {
         String low = query == null ? "" : query.trim().toLowerCase(Locale.US);
+        long shortMaxMs = prefs != null ? Math.max(10L, prefs.getShortClipMaxSec()) * 1000L : 60_000L;
+        long longMinMs = prefs != null ? Math.max(2L, prefs.getLongClipMinMin()) * 60_000L : 1_200_000L;
+        if (longMinMs <= shortMaxMs) longMinMs = shortMaxMs + 60_000L;
         ArrayList<VideoItem> out = new ArrayList<>();
         for (VideoItem v : src) {
             if (v.isAudioOnly) continue;
@@ -497,9 +543,9 @@ public final class MediaLibraryScanner {
                 if (!t.contains(low) && !fn.contains(low)) continue;
             }
             if (spec != null) {
-                if (spec.durationBucket == FILTER_DUR_SHORT && v.duration >= 60_000L) continue;
-                if (spec.durationBucket == FILTER_DUR_MEDIUM && (v.duration < 60_000L || v.duration > 1_200_000L)) continue;
-                if (spec.durationBucket == FILTER_DUR_LONG && v.duration <= 1_200_000L) continue;
+                if (spec.durationBucket == FILTER_DUR_SHORT && v.duration >= shortMaxMs) continue;
+                if (spec.durationBucket == FILTER_DUR_MEDIUM && (v.duration < shortMaxMs || v.duration > longMinMs)) continue;
+                if (spec.durationBucket == FILTER_DUR_LONG && v.duration <= longMinMs) continue;
 
                 int maxDim = Math.max(v.width, v.height);
                 if (spec.resolutionBucket == FILTER_RES_4K && !v.is4K()) continue;

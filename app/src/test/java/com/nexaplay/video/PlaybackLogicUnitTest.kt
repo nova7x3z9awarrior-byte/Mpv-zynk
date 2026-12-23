@@ -157,7 +157,8 @@ class PlaybackLogicUnitTest {
         val fourKFiltered = MediaLibraryScanner.filterVideos(list, "zeta", spec4k)
         assertEquals(listOf("Zeta_4K.mkv"), fourKFiltered.map { it.title })
 
-        assertEquals("ns:clip.mp4:1024", MediaLibraryScanner.dedupKey("content://tree/doc/clip.mp4", "Clip.mp4", 1024L))
+        assertEquals("u:content://tree/doc/clip.mp4", MediaLibraryScanner.dedupKey("content://tree/doc/clip.mp4", "Clip.mp4", 1024L))
+        assertEquals("ns:clip.mp4:1024", MediaLibraryScanner.dedupKey("", "Clip.mp4", 1024L))
     }
 
     @Test
@@ -986,7 +987,7 @@ class PlaybackLogicUnitTest {
         assertEquals("no", opts["blend-subtitles"])
         assertEquals("3", opts["sub-outline-size"])
         assertEquals("1", opts["sub-shadow-offset"])
-        assertEquals("no", opts["tls-verify"])
+        assertEquals("yes", opts["tls-verify"])
         assertEquals("no", opts["load-scripts"])
 
         // profile=fast must precede explicit scaling/gpu-dumb-mode options
@@ -1120,7 +1121,8 @@ class PlaybackLogicUnitTest {
         ).first { it.exists() }.readText()
 
         val playerSrc = readSrc("PlayerActivity.java")
-        assertTrue(playerSrc.contains("if (prefs != null) prefs.ensureRepoHydrated();"))
+        assertTrue(playerSrc.contains("if (prefs != null && !prefs.isRepoHydrated())"))
+        assertTrue(playerSrc.contains("playerBgExec.execute(pm::ensureRepoHydrated)"))
         assertTrue(playerSrc.contains("boolean allowResume = launchedFromResume || prefs.getResumeBehavior() != PrefsManager.RESUME_START_OVER;"))
         assertTrue(playerSrc.contains("launchedFromResume = false;"))
         assertTrue(playerSrc.contains("AUTO_SAVE_INTERVAL_MS = 5000L"))
@@ -1189,5 +1191,97 @@ class PlaybackLogicUnitTest {
         assertTrue(vaultSrc.contains(".restoring.tmp"))
         assertTrue(vaultSrc.contains("sanitizedRestoreFileName"))
     }
+
+    @Test
+    fun neoXPlaybackAlignment_pauseEventGuardAndCacheProfilesHold() {
+        // Internal/transition pause events must never latch isPausedByUser = true
+        assertFalse(PlayerActivity.shouldApplyPauseEvent(true, false, false, true, false, false, false, 1000L, 0L))
+        assertFalse(PlayerActivity.shouldApplyPauseEvent(true, false, false, false, true, false, false, 1000L, 0L))
+        assertFalse(PlayerActivity.shouldApplyPauseEvent(true, false, false, false, false, false, true, 1000L, 0L))
+        assertFalse(PlayerActivity.shouldApplyPauseEvent(true, false, false, false, false, true, false, 1000L, 2500L))
+
+        // Once guard expires and no internal transition is active, real pause=true applies
+        assertTrue(PlayerActivity.shouldApplyPauseEvent(true, false, false, false, false, true, false, 3000L, 2500L))
+        assertTrue(PlayerActivity.shouldApplyPauseEvent(true, false, false, false, false, false, false, 1000L, 0L))
+
+        // Unpause event (value=false) always applies unless paused frame refresh is in flight
+        assertTrue(PlayerActivity.shouldApplyPauseEvent(false, true, false, true, true, true, true, 1000L, 2500L))
+        assertFalse(PlayerActivity.shouldApplyPauseEvent(false, true, true, false, false, false, false, 1000L, 0L))
+
+        // Cache profiles match Neo-x tiers
+        val fourGb = 4L * 1024L * 1024L * 1024L
+        val compact = MpvPlaybackConfig.resolveCacheProfile(false, fourGb, 256, MpvPlaybackConfig.CACHE_PROFILE_COMPACT)
+        assertEquals(MpvPlaybackConfig.LOW_RAM_DEMUXER_MAX_BYTES, compact.demuxerMaxBytes)
+        assertEquals(MpvPlaybackConfig.LOW_RAM_DEMUXER_READAHEAD_SECS, compact.demuxerReadaheadSecs)
+
+        val balanced = MpvPlaybackConfig.resolveCacheProfile(true, 1L * 1024L * 1024L * 1024L, 128, MpvPlaybackConfig.CACHE_PROFILE_BALANCED)
+        assertEquals(MpvPlaybackConfig.NEO_X_DEMUXER_MAX_BYTES, balanced.demuxerMaxBytes)
+        assertEquals(MpvPlaybackConfig.NEO_X_DEMUXER_READAHEAD_SECS, balanced.demuxerReadaheadSecs)
+
+        val large = MpvPlaybackConfig.resolveCacheProfile(false, fourGb, 256, MpvPlaybackConfig.CACHE_PROFILE_LARGE)
+        assertEquals(MpvPlaybackConfig.LARGE_DEMUXER_MAX_BYTES, large.demuxerMaxBytes)
+        assertEquals(MpvPlaybackConfig.LARGE_DEMUXER_READAHEAD_SECS, large.demuxerReadaheadSecs)
+    }
+
+    @Test
+    fun fourteenFixesAndDeadCodeCleanup_verified() {
+        // 1. Subtitle cue parser preserves safe inline HTML styling & provides plain fallback
+        val srt = """
+            1
+            00:00:01,000 --> 00:00:04,000
+            <i>Whispering</i> <b>boldly</b> <font color="#FFAA00">gold</font> <script>alert(1)</script>
+        """.trimIndent()
+        val cues = SubtitleCueParser.parseString(srt, false)
+        assertEquals(1, cues.size)
+        assertEquals("Whispering boldly gold alert(1)", SubtitleCueParser.findActiveText(cues, 2000L))
+        val styled = SubtitleCueParser.findActiveStyledHtml(cues, 2000L)
+        assertTrue(styled != null && styled.contains("<i>Whispering</i>") && styled.contains("<b>boldly</b>"))
+        assertFalse(styled!!.contains("<script>"))
+
+        // 2. Subtitle font mapping for mpv
+        assertEquals("Roboto", MpvPlaybackConfig.mpvSubFontName(0))
+        assertEquals("Outfit Thin", MpvPlaybackConfig.mpvSubFontName(1))
+        assertEquals("Plus Jakarta Sans", MpvPlaybackConfig.mpvSubFontName(2))
+        assertEquals("sans-serif", MpvPlaybackConfig.mpvSubFontName(3))
+
+        fun readSrc(rel: String): String = listOf(
+            File("src/main/$rel"),
+            File("app/src/main/$rel")
+        ).first { it.exists() }.readText()
+
+        // 3. XML touch targets (48dp) & clickable tvAbBadge & wrap_content btnFloatSpeed
+        val playerXml = readSrc("res/layout/activity_player.xml")
+        assertTrue(playerXml.contains("android:id=\"@+id/tvAbBadge\""))
+        assertTrue(playerXml.contains("android:clickable=\"true\""))
+        assertTrue(playerXml.contains("android:id=\"@+id/btnFloatSpeed\""))
+        assertFalse(playerXml.contains("android:layout_width=\"38dp\""))
+        assertFalse(playerXml.contains("android:layout_height=\"38dp\""))
+        assertFalse(playerXml.contains("android:layout_width=\"36dp\""))
+
+        // 4. Dead code removed & new contracts present in PlayerActivity / Holder / Helpers
+        val playerSrc = readSrc("java/com/nexaplay/video/PlayerActivity.java")
+        assertFalse(playerSrc.contains("pipDismissCleanupRun"))
+        assertFalse(playerSrc.contains("applyControlCustomizations("))
+        assertFalse(playerSrc.contains("sleepDeadlineElapsedMs"))
+        assertTrue(playerSrc.contains("onServiceSleepTimerExpired("))
+        assertTrue(playerSrc.contains("resolveAntiPopRampMs("))
+        assertTrue(playerSrc.contains("savePersistentExternalAudio("))
+        assertTrue(playerSrc.contains("EXT_FILE:"))
+        assertTrue(playerSrc.contains("video-pan-x"))
+        assertTrue(playerSrc.contains("video-pan-y"))
+        assertTrue(playerSrc.contains("updateSpeedBadgeUi()"))
+        assertTrue(playerSrc.contains("onQueueMoved("))
+        assertTrue(playerSrc.contains("onSaveQueueAsPlaylistClicked("))
+
+        val holderSrc = readSrc("java/com/nexaplay/video/NexaPlaybackEngineHolder.java")
+        assertTrue(holderSrc.contains("onServiceSleepTimerExpired("))
+        assertTrue(holderSrc.contains("boolean isNightMode"))
+        assertTrue(holderSrc.contains("float panX"))
+        assertTrue(holderSrc.contains("String activeExternalAudioPath"))
+
+        val fxSrc = readSrc("java/com/nexaplay/video/NexaAudioFxHelper.java")
+        assertFalse(fxSrc.contains("void release()"))
+    }
 }
+
 

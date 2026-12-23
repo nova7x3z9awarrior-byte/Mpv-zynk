@@ -21,11 +21,17 @@ public final class SubtitleCueParser {
         public final long startMs;
         public final long endMs;
         public final String text;
+        @Nullable public final String styledHtml;
 
         public Cue(long startMs, long endMs, String text) {
+            this(startMs, endMs, text, null);
+        }
+
+        public Cue(long startMs, long endMs, String text, @Nullable String styledHtml) {
             this.startMs = startMs;
             this.endMs = endMs;
             this.text = text;
+            this.styledHtml = styledHtml;
         }
     }
 
@@ -34,8 +40,14 @@ public final class SubtitleCueParser {
 
     private SubtitleCueParser() {}
 
+    private static final long MAX_SUBTITLE_FILE_BYTES = 10L * 1024L * 1024L;
+
     public static List<Cue> parse(File file, @Nullable String charsetName) {
         if (file == null || !file.isFile() || !file.canRead()) {
+            return Collections.emptyList();
+        }
+        long fileLen = file.length();
+        if (fileLen <= 0L || fileLen > MAX_SUBTITLE_FILE_BYTES) {
             return Collections.emptyList();
         }
         Charset cs = StandardCharsets.UTF_8;
@@ -46,11 +58,16 @@ public final class SubtitleCueParser {
                 cs = StandardCharsets.UTF_8;
             }
         }
-        StringBuilder sb = new StringBuilder((int) Math.min(2_000_000L, Math.max(256L, file.length())));
+        StringBuilder sb = new StringBuilder((int) Math.min(2_000_000L, Math.max(256L, fileLen)));
         try (BufferedReader br = new BufferedReader(new InputStreamReader(new FileInputStream(file), cs))) {
             char[] buf = new char[8192];
             int n;
+            long totalChars = 0L;
             while ((n = br.read(buf)) != -1) {
+                totalChars += n;
+                if (totalChars > MAX_SUBTITLE_FILE_BYTES) {
+                    return Collections.emptyList();
+                }
                 sb.append(buf, 0, n);
             }
         } catch (Exception e) {
@@ -118,19 +135,31 @@ public final class SubtitleCueParser {
             long endMs = parseTimeGroup(m, 5);
             i++;
             StringBuilder textSb = new StringBuilder();
+            StringBuilder htmlSb = new StringBuilder();
+            boolean hitNextTimecode = false;
             while (i < n) {
                 String tLine = lines[i];
                 if (tLine.trim().isEmpty()) break;
-                if (TIMECODE_LINE.matcher(tLine.trim()).matches()) break;
-                if (textSb.length() > 0) textSb.append('\n');
+                if (TIMECODE_LINE.matcher(tLine.trim()).matches()) {
+                    hitNextTimecode = true;
+                    break;
+                }
+                if (textSb.length() > 0) {
+                    textSb.append('\n');
+                    htmlSb.append("<br/>");
+                }
                 textSb.append(cleanCueText(tLine));
+                htmlSb.append(sanitizeCueHtml(tLine));
                 i++;
             }
             String cleaned = textSb.toString().trim();
+            String styled = htmlSb.toString().trim();
             if (!cleaned.isEmpty() && endMs > startMs) {
-                out.add(new Cue(startMs, endMs, cleaned));
+                out.add(new Cue(startMs, endMs, cleaned, styled.isEmpty() ? null : styled));
             }
-            i++;
+            if (!hitNextTimecode) {
+                i++;
+            }
         }
         return out;
     }
@@ -143,9 +172,14 @@ public final class SubtitleCueParser {
         int textIdx = 9;
         int fieldCount = 10;
 
+        boolean inEventsSection = !content.contains("[Events]");
         for (String rawLine : lines) {
             String line = rawLine.trim();
-            if (line.startsWith("Format:")) {
+            if (line.startsWith("[") && line.endsWith("]")) {
+                inEventsSection = line.equalsIgnoreCase("[Events]");
+                continue;
+            }
+            if (inEventsSection && line.startsWith("Format:")) {
                 String spec = line.substring(7).trim();
                 String[] cols = spec.split(",");
                 fieldCount = cols.length;
@@ -221,6 +255,53 @@ public final class SubtitleCueParser {
                 .replace("&gt;", ">");
     }
 
+    private static final Pattern SAFE_INLINE_TAG = Pattern.compile(
+            "(?is)<(/?)(b|i|u|font(?:\\s+color\\s*=\\s*['\"]?(#[0-9a-f]{3,8}|[a-z]+)['\"]?)?)\\s*>");
+
+    private static String sanitizeCueHtml(String raw) {
+        if (raw == null || raw.isEmpty()) return "";
+        String noAss = raw.replaceAll("\\{[^}]*\\}", "");
+        StringBuilder sb = new StringBuilder(noAss.length());
+        Matcher m = SAFE_INLINE_TAG.matcher(noAss);
+        int last = 0;
+        boolean hasSafeTag = false;
+        while (m.find()) {
+            sb.append(escapeNonTagChunk(noAss.substring(last, m.start())));
+            String slash = m.group(1) != null ? m.group(1) : "";
+            String body = m.group(2) != null ? m.group(2).toLowerCase(Locale.US) : "";
+            String color = m.group(3);
+            if (!slash.isEmpty()) {
+                String tagName = body.startsWith("font") ? "font" : body;
+                sb.append("</").append(tagName).append('>');
+                hasSafeTag = true;
+            } else if (body.startsWith("font")) {
+                if (color != null && !color.isEmpty()) {
+                    sb.append("<font color=\"").append(color).append("\">");
+                    hasSafeTag = true;
+                }
+            } else {
+                sb.append('<').append(body).append('>');
+                hasSafeTag = true;
+            }
+            last = m.end();
+        }
+        sb.append(escapeNonTagChunk(noAss.substring(last)));
+        return hasSafeTag ? sb.toString() : "";
+    }
+
+    private static String escapeNonTagChunk(String s) {
+        String stripped = s.replaceAll("<[^>]+>", "");
+        return stripped.replace("&nbsp;", " ");
+    }
+
+    private static String escapeHtmlPlain(String s) {
+        if (s == null || s.isEmpty()) return "";
+        return s.replace("&", "&amp;")
+                .replace("<", "&lt;")
+                .replace(">", "&gt;")
+                .replace("\n", "<br/>");
+    }
+
     @Nullable
     public static String findActiveText(@Nullable List<Cue> cues, long timeMs) {
         if (cues == null || cues.isEmpty() || timeMs < 0L) return null;
@@ -253,5 +334,40 @@ public final class SubtitleCueParser {
             }
         }
         return sb != null ? sb.toString() : null;
+    }
+
+    @Nullable
+    public static String findActiveStyledHtml(@Nullable List<Cue> cues, long timeMs) {
+        if (cues == null || cues.isEmpty() || timeMs < 0L) return null;
+        int lo = 0;
+        int hi = cues.size() - 1;
+        int firstCandidate = cues.size();
+        while (lo <= hi) {
+            int mid = (lo + hi) >>> 1;
+            if (cues.get(mid).startMs <= timeMs) {
+                lo = mid + 1;
+            } else {
+                firstCandidate = mid;
+                hi = mid - 1;
+            }
+        }
+        int idx = firstCandidate - 1;
+        if (idx < 0) return null;
+
+        StringBuilder sb = null;
+        boolean anyStyled = false;
+        int floor = Math.max(0, idx - 12);
+        for (int i = floor; i <= idx; i++) {
+            Cue c = cues.get(i);
+            if (timeMs >= c.startMs && timeMs <= c.endMs) {
+                if (c.styledHtml != null && !c.styledHtml.isEmpty()) anyStyled = true;
+                String part = (c.styledHtml != null && !c.styledHtml.isEmpty())
+                        ? c.styledHtml
+                        : escapeHtmlPlain(c.text);
+                if (sb == null) sb = new StringBuilder(part);
+                else sb.append("<br/>").append(part);
+            }
+        }
+        return (anyStyled && sb != null) ? sb.toString() : null;
     }
 }

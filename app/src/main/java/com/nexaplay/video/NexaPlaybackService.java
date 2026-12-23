@@ -101,7 +101,10 @@ public class NexaPlaybackService extends Service {
         }
         holder.setHeadlessMode(this, holder.attachedCallbacks == null || !holder.activityInForeground);
 
+        Boolean overridePlaying = null;
         if (ACTION_PLAY_PAUSE.equals(action)) {
+            boolean currentlyPlaying = holder.hasActiveSession && holder.mpvInitialized && !holder.isPausedByUser && !holder.isEnded;
+            overridePlaying = !currentlyPlaying;
             holder.handlePlayPauseFromService(this);
         } else if (ACTION_PREV.equals(action)) {
             holder.handlePrevFromService(this);
@@ -109,7 +112,7 @@ public class NexaPlaybackService extends Service {
             holder.handleNextFromService(this);
         }
 
-        Notification notif = buildNotification(holder);
+        Notification notif = buildNotification(holder, overridePlaying);
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 startForeground(NOTIFICATION_ID, notif, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK);
@@ -126,7 +129,7 @@ public class NexaPlaybackService extends Service {
 
     private void promoteAndStopForeground(NexaPlaybackEngineHolder holder) {
         try {
-            Notification notif = buildNotification(holder);
+            Notification notif = buildNotification(holder, Boolean.FALSE);
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 startForeground(NOTIFICATION_ID, notif, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK);
             } else {
@@ -181,14 +184,16 @@ public class NexaPlaybackService extends Service {
         }
     }
 
-    private Notification buildNotification(NexaPlaybackEngineHolder holder) {
+    private Notification buildNotification(NexaPlaybackEngineHolder holder, @Nullable Boolean overridePlaying) {
         Intent openPlayer = new Intent(this, PlayerActivity.class);
         openPlayer.putExtra("reattach_bg_session", true);
         openPlayer.addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_NEW_TASK);
         PendingIntent contentIntent = PendingIntent.getActivity(
                 this, 10, openPlayer, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
 
-        boolean playing = holder.hasActiveSession && holder.mpvInitialized && holder.isPlaybackRunning();
+        boolean playing = overridePlaying != null
+                ? overridePlaying
+                : (holder.hasActiveSession && holder.mpvInitialized && !holder.isPausedByUser && !holder.isEnded);
         String rawTitle = holder.activeTitle != null && !holder.activeTitle.isEmpty()
                 ? holder.activeTitle : getString(R.string.app_name);
         String title = holder.activeIsVaultItem ? "Private Video" : rawTitle;

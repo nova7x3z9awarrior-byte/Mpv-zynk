@@ -289,16 +289,27 @@ class FolderAdapter extends RecyclerView.Adapter<FolderAdapter.VH> {
         });
     }
 
+    private static final ThreadLocal<SimpleDateFormat> DISPLAY_DATE_FMT = new ThreadLocal<SimpleDateFormat>() {
+        @Override protected SimpleDateFormat initialValue() {
+            return new SimpleDateFormat("MMM d, yyyy", Locale.US);
+        }
+    };
+    private static final ThreadLocal<SimpleDateFormat> SHORT_DATE_FMT = new ThreadLocal<SimpleDateFormat>() {
+        @Override protected SimpleDateFormat initialValue() {
+            return new SimpleDateFormat("M/d/yy", Locale.US);
+        }
+    };
+
     static String formatDisplayDate(long rawTs) {
         if (rawTs <= 0L) return "";
         long ms = rawTs > 1_000_000_000_000L ? rawTs : rawTs * 1000L;
-        return new SimpleDateFormat("MMM d, yyyy", Locale.US).format(new Date(ms));
+        return DISPLAY_DATE_FMT.get().format(new Date(ms));
     }
 
     static String formatShortDate(long rawTs) {
         if (rawTs <= 0L) return "";
         long ms = rawTs > 1_000_000_000_000L ? rawTs : rawTs * 1000L;
-        return new SimpleDateFormat("M/d/yy", Locale.US).format(new Date(ms));
+        return SHORT_DATE_FMT.get().format(new Date(ms));
     }
 
     @Override public int getItemCount() { return items.size(); }
@@ -434,6 +445,29 @@ class VideoAdapter extends RecyclerView.Adapter<VideoAdapter.VH> {
     private static final LruCache<String, Bitmap> cache = new LruCache<String, Bitmap>(20 * 1024 * 1024) {
         @Override protected int sizeOf(String k, Bitmap v) { return v.getByteCount(); }
     };
+    private static volatile VaultManager sharedVaultManager;
+
+    private static VaultManager getSharedVaultManager(Context appCtx) {
+        VaultManager vm = sharedVaultManager;
+        if (vm == null) {
+            synchronized (VideoAdapter.class) {
+                vm = sharedVaultManager;
+                if (vm == null) {
+                    vm = new VaultManager(appCtx.getApplicationContext());
+                    sharedVaultManager = vm;
+                }
+            }
+        }
+        return vm;
+    }
+
+    static void clearThumbnailMemoryCache() {
+        cache.evictAll();
+    }
+
+    static void trimThumbnailMemoryCache() {
+        cache.trimToSize(Math.max(0, cache.maxSize() / 2));
+    }
 
     VideoAdapter(ArrayList<VideoItem> items, HashSet<String> selected, PrefsManager prefs, boolean pickerMode, boolean isGrid, OnVideoAction l) {
         this.items = new ArrayList<>(items);
@@ -560,7 +594,7 @@ class VideoAdapter extends RecyclerView.Adapter<VideoAdapter.VH> {
             Bitmap b = ThumbnailCache.getFromDisk(appCtx, key);
             boolean fromDisk = (b != null);
             if (b == null && isVault) {
-                MediaDataSource mds = new VaultManager(appCtx).openMediaDataSource(item);
+                MediaDataSource mds = getSharedVaultManager(appCtx).openMediaDataSource(item);
                 if (mds != null) {
                     MediaMetadataRetriever mmr = new MediaMetadataRetriever();
                     try {
@@ -652,7 +686,8 @@ class VideoAdapter extends RecyclerView.Adapter<VideoAdapter.VH> {
         Context ctx = h.itemView.getContext();
         VideoItem item = items.get(pos);
         String name = item.title != null ? item.title : "Video";
-        if (!showExt && name.contains(".")) name = name.substring(0, name.lastIndexOf('.'));
+        int extDot = name.lastIndexOf('.');
+        if (!showExt && extDot > 0) name = name.substring(0, extDot);
         h.tvTitle.setText(name);
         h.tvTitle.setTypeface(NexaTheme.inter(ctx, 600));
         h.tvMeta.setTypeface(NexaTheme.inter(ctx, 400));

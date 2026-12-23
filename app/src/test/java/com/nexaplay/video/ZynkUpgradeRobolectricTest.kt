@@ -1492,7 +1492,7 @@ class ZynkUpgradeRobolectricTest {
         assertEquals("no", opts["blend-subtitles"])
         assertEquals("3", opts["sub-outline-size"])
         assertEquals("1", opts["sub-shadow-offset"])
-        assertEquals("no", opts["tls-verify"])
+        assertEquals("yes", opts["tls-verify"])
         assertEquals("no", opts["load-scripts"])
 
         val playerSrc = listOf(
@@ -1556,7 +1556,7 @@ class ZynkUpgradeRobolectricTest {
             File("app/src/main/java/com/nexaplay/video/MpvPlaybackConfig.java")
         ).first { it.exists() }.readText()
         assertTrue(mpvCfgSrc.contains("opts.put(\"gpu-api\", \"opengl\")"))
-        assertTrue(mpvCfgSrc.contains("opts.put(\"tls-verify\", \"no\")"))
+        assertTrue(mpvCfgSrc.contains("opts.put(\"tls-verify\", \"yes\")"))
         assertTrue(mpvCfgSrc.contains("opts.put(\"load-scripts\", \"no\")"))
 
         val holderSrc = listOf(

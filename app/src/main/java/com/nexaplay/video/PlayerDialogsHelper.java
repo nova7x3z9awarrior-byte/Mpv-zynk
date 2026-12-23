@@ -1,13 +1,11 @@
 package com.nexaplay.video;
 
 import android.app.Dialog;
-import android.content.Context;
 import android.content.res.ColorStateList;
 import androidx.annotation.Nullable;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
-import android.os.Handler;
 import android.text.InputType;
 import android.util.TypedValue;
 import android.view.Gravity;
@@ -78,6 +76,10 @@ final class PlayerDialogsHelper {
         String[] getAspectNames();
         void openExternalSubtitlePicker();
         void registerActiveDialog(Dialog dialog);
+        boolean isNightModeActive();
+        void setNightModeActive(boolean enabled);
+        int getNightModeIntensity();
+        void setNightModeIntensity(int pct);
     }
 
     private PlayerDialogsHelper() {}
@@ -333,46 +335,120 @@ final class PlayerDialogsHelper {
         root.findViewById(R.id.btnEqPresets).setOnClickListener(v -> {
             int c = NexaAudioFxHelper.safeEqPresetCount();
             ArrayList<String> customNames = prefs.getEqCustomPresetNames();
-            ArrayList<String> labels = new ArrayList<>();
-            labels.add("Off (Flat)");
-            for (int i = 0; i < c; i++) labels.add(NexaAudioFxHelper.safeEqPresetName(i));
-            for (String cn : customNames) labels.add("★ " + cn);
 
-            AlertDialog presetDlg = UiHelper.showDialog(UiHelper.dialogBuilder(act)
+            MaxHeightScrollView pScroll = new MaxHeightScrollView(act);
+            pScroll.setMaxHeightFraction(0.48f);
+            LinearLayout pList = new LinearLayout(act);
+            pList.setOrientation(LinearLayout.VERTICAL);
+            pList.setPadding(UiHelper.dp(act, 16), UiHelper.dp(act, 8), UiHelper.dp(act, 16), UiHelper.dp(act, 8));
+            pScroll.addView(pList);
+
+            AlertDialog presetDlg = UiHelper.dialogBuilder(act)
                     .setTitle("Select EQ Preset")
-                    .setItems(labels.toArray(new String[0]), (d, w) -> {
-                        if (w == 0) {
-                            curPreset[0] = 0;
-                            for (int i = 0; i < bandCount; i++) curAmps[i] = 0f;
-                            swEnabled.setChecked(false);
-                            syncSliders.run();
-                            prefs.setEqPresetIndex(0);
-                            host.applyEqualizerConfig(0, 12f, null);
-                            host.showHud("EQ: Flat");
-                        } else if (w <= c) {
-                            curPreset[0] = w;
-                            float[] loaded = NexaAudioFxHelper.safeEqPresetBands(w - 1, bandCount, curPreAmp);
-                            System.arraycopy(loaded, 0, curAmps, 0, Math.min(bandCount, loaded.length));
-                            swEnabled.setChecked(true);
-                            syncSliders.run();
-                            prefs.setEqPresetIndex(w);
-                            prefs.setEqPreAmp(curPreAmp[0]);
-                            prefs.setEqBandAmps(curAmps);
-                            host.applyEqualizerConfig(w, curPreAmp[0], curAmps);
-                            host.showHud("EQ: " + labels.get(w));
-                        } else {
-                            String customName = customNames.get(w - 1 - c);
-                            float[] preOut = {12f};
-                            float[] loaded = prefs.loadEqCustomPresetBands(customName, bandCount, preOut);
-                            curPreAmp[0] = preOut[0];
-                            System.arraycopy(loaded, 0, curAmps, 0, Math.min(curAmps.length, loaded.length));
-                            curPreset[0] = -1;
-                            swEnabled.setChecked(true);
-                            syncSliders.run();
-                            pushEqToPlayer.run();
-                            host.showHud("EQ: " + customName);
-                        }
-                    }));
+                    .setView(pScroll)
+                    .setNegativeButton("Close", null)
+                    .create();
+
+            final Runnable[] rebuildPresets = new Runnable[1];
+            rebuildPresets[0] = () -> {
+                pList.removeAllViews();
+                int activeIdx = curPreset[0];
+
+                TextView offRow = new TextView(act);
+                offRow.setText((activeIdx == 0 ? "\u25CF  " : "") + "Off (Flat)");
+                offRow.setTextColor(activeIdx == 0 ? accent : 0xFFF1F3F7);
+                offRow.setTypeface(NexaTheme.inter(act, activeIdx == 0 ? 600 : 400));
+                offRow.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f);
+                offRow.setGravity(Gravity.CENTER_VERTICAL);
+                offRow.setMinimumHeight(UiHelper.dp(act, 48));
+                offRow.setOnClickListener(rView -> {
+                    curPreset[0] = 0;
+                    for (int i = 0; i < bandCount; i++) curAmps[i] = 0f;
+                    swEnabled.setChecked(false);
+                    syncSliders.run();
+                    prefs.setEqPresetIndex(0);
+                    host.applyEqualizerConfig(0, 12f, null);
+                    host.showHud("EQ: Flat");
+                    presetDlg.dismiss();
+                });
+                pList.addView(offRow);
+
+                for (int i = 0; i < c; i++) {
+                    final int builtIdx = i + 1;
+                    final String pName = NexaAudioFxHelper.safeEqPresetName(i);
+                    boolean sel = activeIdx == builtIdx;
+                    TextView row = new TextView(act);
+                    row.setText((sel ? "\u25CF  " : "") + pName);
+                    row.setTextColor(sel ? accent : 0xFFF1F3F7);
+                    row.setTypeface(NexaTheme.inter(act, sel ? 600 : 400));
+                    row.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f);
+                    row.setGravity(Gravity.CENTER_VERTICAL);
+                    row.setMinimumHeight(UiHelper.dp(act, 48));
+                    row.setOnClickListener(rView -> {
+                        curPreset[0] = builtIdx;
+                        float[] loaded = NexaAudioFxHelper.safeEqPresetBands(builtIdx - 1, bandCount, curPreAmp);
+                        System.arraycopy(loaded, 0, curAmps, 0, Math.min(bandCount, loaded.length));
+                        swEnabled.setChecked(true);
+                        syncSliders.run();
+                        prefs.setEqPresetIndex(builtIdx);
+                        prefs.setEqPreAmp(curPreAmp[0]);
+                        prefs.setEqBandAmps(curAmps);
+                        host.applyEqualizerConfig(builtIdx, curPreAmp[0], curAmps);
+                        host.showHud("EQ: " + pName);
+                        presetDlg.dismiss();
+                    });
+                    pList.addView(row);
+                }
+
+                for (int i = 0; i < customNames.size(); i++) {
+                    final String customName = customNames.get(i);
+                    LinearLayout cRow = new LinearLayout(act);
+                    cRow.setOrientation(LinearLayout.HORIZONTAL);
+                    cRow.setGravity(Gravity.CENTER_VERTICAL);
+                    cRow.setMinimumHeight(UiHelper.dp(act, 48));
+
+                    TextView tvCustom = new TextView(act);
+                    tvCustom.setText("\u2605 " + customName);
+                    tvCustom.setTextColor(0xFFF1F3F7);
+                    tvCustom.setTypeface(NexaTheme.inter(act, 500));
+                    tvCustom.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f);
+                    tvCustom.setGravity(Gravity.CENTER_VERTICAL);
+                    tvCustom.setMinimumHeight(UiHelper.dp(act, 48));
+                    tvCustom.setMaxLines(1);
+                    tvCustom.setEllipsize(android.text.TextUtils.TruncateAt.END);
+                    tvCustom.setOnClickListener(rView -> {
+                        float[] preOut = {12f};
+                        float[] loaded = prefs.loadEqCustomPresetBands(customName, bandCount, preOut);
+                        curPreAmp[0] = preOut[0];
+                        System.arraycopy(loaded, 0, curAmps, 0, Math.min(curAmps.length, loaded.length));
+                        curPreset[0] = -1;
+                        swEnabled.setChecked(true);
+                        syncSliders.run();
+                        pushEqToPlayer.run();
+                        host.showHud("EQ: " + customName);
+                        presetDlg.dismiss();
+                    });
+                    cRow.addView(tvCustom, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+                    ImageView btnDeletePreset = new ImageView(act);
+                    btnDeletePreset.setImageResource(R.drawable.ic_delete);
+                    btnDeletePreset.setImageTintList(ColorStateList.valueOf(0xFFF04444));
+                    btnDeletePreset.setContentDescription("Delete preset " + customName);
+                    int delPad = UiHelper.dp(act, 14);
+                    btnDeletePreset.setPadding(delPad, delPad, delPad, delPad);
+                    btnDeletePreset.setBackgroundResource(R.drawable.bg_player_btn_press);
+                    btnDeletePreset.setOnClickListener(delView -> {
+                        prefs.deleteEqCustomPreset(customName);
+                        customNames.remove(customName);
+                        rebuildPresets[0].run();
+                        Toast.makeText(act, "Deleted preset: " + customName, Toast.LENGTH_SHORT).show();
+                    });
+                    cRow.addView(btnDeletePreset, new LinearLayout.LayoutParams(UiHelper.dp(act, 48), UiHelper.dp(act, 48)));
+                    pList.addView(cRow);
+                }
+            };
+            rebuildPresets[0].run();
+            UiHelper.showDialog(presetDlg);
             host.registerActiveDialog(presetDlg);
         });
 
@@ -867,6 +943,120 @@ final class PlayerDialogsHelper {
 
         scroll.addView(listBody);
         root.addView(scroll);
+        bs.setContentView(root);
+        UiHelper.setupCompactPlayerSheet(bs);
+        bs.setOnDismissListener(d -> host.endModal(token));
+        bs.show();
+    }
+
+    static void showNightModeSheet(PlayerActivity act, Host host) {
+        final int token = host.beginModal();
+        PrefsManager prefs = host.getPrefs();
+        int accent = prefs.getAccentColor();
+        int accentSoft = prefs.getAccentSoftColor();
+        BottomSheetDialog bs = new BottomSheetDialog(act);
+        host.registerActiveDialog(bs);
+        LinearLayout root = createSheetRoot(act, "Night Mode");
+        root.setPadding(UiHelper.dp(act, 20), UiHelper.dp(act, 12), UiHelper.dp(act, 20), UiHelper.dp(act, 20));
+
+        LinearLayout toggleRow = new LinearLayout(act);
+        toggleRow.setOrientation(LinearLayout.HORIZONTAL);
+        toggleRow.setGravity(Gravity.CENTER_VERTICAL);
+        toggleRow.setMinimumHeight(UiHelper.dp(act, 48));
+
+        TextView tvToggle = new TextView(act);
+        tvToggle.setText("Warm Eye-Care Tint");
+        tvToggle.setTextColor(0xFFF1F3F7);
+        tvToggle.setTypeface(NexaTheme.inter(act, 600));
+        tvToggle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f);
+        toggleRow.addView(tvToggle, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        Switch swNight = new Switch(act);
+        boolean activeNow = host.isNightModeActive();
+        swNight.setChecked(activeNow);
+        swNight.setThumbTintList(ColorStateList.valueOf(activeNow ? accent : 0xFFA1A3AD));
+        swNight.setTrackTintList(ColorStateList.valueOf(activeNow ? accentSoft : 0xFF292D3A));
+        toggleRow.addView(swNight);
+        root.addView(toggleRow);
+
+        TextView tvIntensity = new TextView(act);
+        tvIntensity.setText("Intensity: " + host.getNightModeIntensity() + "%");
+        tvIntensity.setTextColor(0xFF8E94A3);
+        tvIntensity.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+        tvIntensity.setPadding(0, UiHelper.dp(act, 10), 0, UiHelper.dp(act, 4));
+        root.addView(tvIntensity);
+
+        SeekBar sbIntensity = new SeekBar(act);
+        sbIntensity.setMax(75); // 10% .. 85%
+        sbIntensity.setProgress(Math.max(0, Math.min(75, host.getNightModeIntensity() - 10)));
+        sbIntensity.setProgressTintList(ColorStateList.valueOf(accent));
+        sbIntensity.setThumbTintList(ColorStateList.valueOf(0xFFF1F2F6));
+        root.addView(sbIntensity, new LinearLayout.LayoutParams(-1, UiHelper.dp(act, 48)));
+
+        LinearLayout presetRow = new LinearLayout(act);
+        presetRow.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams prLp = new LinearLayout.LayoutParams(-1, -2);
+        prLp.topMargin = UiHelper.dp(act, 8);
+        int[] presets = {25, 45, 70};
+        TextView[] chips = new TextView[presets.length];
+        Runnable syncUi = () -> {
+            boolean on = host.isNightModeActive();
+            int pct = host.getNightModeIntensity();
+            swNight.setChecked(on);
+            swNight.setThumbTintList(ColorStateList.valueOf(on ? accent : 0xFFA1A3AD));
+            swNight.setTrackTintList(ColorStateList.valueOf(on ? accentSoft : 0xFF292D3A));
+            tvIntensity.setText("Intensity: " + pct + "%");
+            for (int i = 0; i < presets.length; i++) {
+                boolean sel = on && Math.abs(presets[i] - pct) <= 2;
+                if (sel) {
+                    GradientDrawable gd = new GradientDrawable();
+                    gd.setColor(accent);
+                    gd.setCornerRadius(UiHelper.dp(act, 16));
+                    chips[i].setBackground(gd);
+                } else {
+                    chips[i].setBackgroundResource(R.drawable.bg_chip_pill);
+                }
+            }
+        };
+
+        for (int i = 0; i < presets.length; i++) {
+            final int val = presets[i];
+            TextView c = makeChip(act, val + "%", false, accent);
+            chips[i] = c;
+            LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(0, UiHelper.dp(act, 48), 1f);
+            if (i < presets.length - 1) clp.setMarginEnd(UiHelper.dp(act, 8));
+            c.setOnClickListener(v -> {
+                host.setNightModeIntensity(val);
+                host.setNightModeActive(true);
+                sbIntensity.setProgress(val - 10);
+                syncUi.run();
+            });
+            presetRow.addView(c, clp);
+        }
+        root.addView(presetRow, prLp);
+        syncUi.run();
+
+        swNight.setOnCheckedChangeListener((b, chk) -> {
+            if (chk == host.isNightModeActive()) return;
+            host.setNightModeActive(chk);
+            syncUi.run();
+            host.showHud(chk ? "Night Mode: ON" : "Night Mode: OFF");
+        });
+
+        sbIntensity.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(SeekBar seekBar, int p, boolean fromUser) {
+                if (!fromUser) return;
+                int pct = 10 + p;
+                host.setNightModeIntensity(pct);
+                if (!host.isNightModeActive()) {
+                    host.setNightModeActive(true);
+                }
+                syncUi.run();
+            }
+            @Override public void onStartTrackingTouch(SeekBar seekBar) {}
+            @Override public void onStopTrackingTouch(SeekBar seekBar) {}
+        });
+
         bs.setContentView(root);
         UiHelper.setupCompactPlayerSheet(bs);
         bs.setOnDismissListener(d -> host.endModal(token));

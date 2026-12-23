@@ -111,8 +111,4 @@ final class NexaAudioFxHelper {
         }
         return af.toString();
     }
-
-    void release() {
-        // Native audio filters live inside the mpv instance and are released with mpv.destroy().
-    }
 }

@@ -195,6 +195,7 @@ public class MainActivity extends AppCompatActivity {
     private final ArrayDeque<PendingIntent> pendingTransferDeleteQQueue = new ArrayDeque<>();
     private final ArrayList<String> pendingTransferDeletePaths = new ArrayList<>();
     private final ArrayList<File> pendingTransferDeleteDirs = new ArrayList<>();
+    private final ArrayList<String[]> pendingTransferMigrations = new ArrayList<>();
     private int pendingTransferImmediateCount = 0;
     private int pendingTransferPendingCount = 0;
     private int pendingTransferFailedCount = 0;
@@ -301,6 +302,7 @@ public class MainActivity extends AppCompatActivity {
                 } else {
                     pendingTransferDeletePaths.clear();
                     pendingTransferDeleteDirs.clear();
+                    pendingTransferMigrations.clear();
                     closeDestinationPicker();
                     clearSelections();
                     int totalCopied = immediateOk + pendingCount;
@@ -2307,7 +2309,7 @@ public class MainActivity extends AppCompatActivity {
 
     private void applyCurrentFilterAndAttach() {
         filteredVideos.clear();
-        filteredVideos.addAll(MediaLibraryScanner.filterVideos(currentVideos, currentSearchQuery, filterSpec));
+        filteredVideos.addAll(MediaLibraryScanner.filterVideos(currentVideos, currentSearchQuery, filterSpec, prefs));
         attachVideoAdapter();
         pruneSelectionsToVisible();
     }
@@ -3191,6 +3193,8 @@ public class MainActivity extends AppCompatActivity {
         pendingTransferDeletePaths.addAll(res.pendingDeletePaths);
         pendingTransferDeleteDirs.clear();
         pendingTransferDeleteDirs.addAll(res.pendingDeleteDirs);
+        pendingTransferMigrations.clear();
+        pendingTransferMigrations.addAll(res.pendingMigrations);
         pendingTransferImmediateCount = res.succeeded;
         pendingTransferPendingCount = mediaUris.size();
         pendingTransferFailedCount = res.failed;
@@ -3287,6 +3291,7 @@ public class MainActivity extends AppCompatActivity {
         } else {
             pendingTransferDeletePaths.clear();
             pendingTransferDeleteDirs.clear();
+            pendingTransferMigrations.clear();
             Toast.makeText(this,
                     "Copied " + totalCopied + (totalCopied == 1 ? " item" : " items") + " — original files kept",
                     Toast.LENGTH_LONG).show();
@@ -3300,10 +3305,19 @@ public class MainActivity extends AppCompatActivity {
     private void finalizePostTransferCleanupAsync() {
         final ArrayList<String> pathsCopy = new ArrayList<>(pendingTransferDeletePaths);
         final ArrayList<File> dirsCopy = new ArrayList<>(pendingTransferDeleteDirs);
+        final ArrayList<String[]> migrationsCopy = new ArrayList<>(pendingTransferMigrations);
         pendingTransferDeletePaths.clear();
         pendingTransferDeleteDirs.clear();
-        if (pathsCopy.isEmpty() && dirsCopy.isEmpty()) return;
+        pendingTransferMigrations.clear();
+        if (pathsCopy.isEmpty() && dirsCopy.isEmpty() && migrationsCopy.isEmpty()) return;
         scanExec.execute(() -> {
+            if (!migrationsCopy.isEmpty() && prefs != null) {
+                for (String[] pair : migrationsCopy) {
+                    if (pair != null && pair.length == 2 && pair[0] != null && pair[1] != null) {
+                        FileManagerHelper.migrateVideoPrefsPath(prefs, pair[0], pair[1]);
+                    }
+                }
+            }
             if (!dirsCopy.isEmpty()) {
                 deleteEmptyDirs(dirsCopy);
             }
@@ -3741,8 +3755,14 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void resumeLast() {
-        if (prefs != null) {
-            prefs.ensureRepoHydrated();
+        if (prefs != null && !prefs.isRepoHydrated()) {
+            scanExec.execute(() -> {
+                prefs.ensureRepoHydrated();
+                runOnUiThread(() -> {
+                    if (!isFinishing() && !isDestroyed()) resumeLast();
+                });
+            });
+            return;
         }
         VideoItem target = prefs.resolveResumeTarget(openFolder, allVideos);
         if (target == null) {

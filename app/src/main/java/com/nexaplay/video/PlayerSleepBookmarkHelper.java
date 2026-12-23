@@ -1,12 +1,16 @@
 package com.nexaplay.video;
 
 import android.app.Dialog;
+import android.content.res.ColorStateList;
 import android.os.Handler;
 import android.util.TypedValue;
 import android.view.Gravity;
+import android.widget.EditText;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 import androidx.annotation.Nullable;
+import androidx.appcompat.app.AlertDialog;
 import com.google.android.material.bottomsheet.BottomSheetDialog;
 import java.util.ArrayList;
 
@@ -21,6 +25,7 @@ final class PlayerSleepBookmarkHelper {
         boolean isFinishingOrDestroyed();
         boolean hasActivePlayer();
         long getCurrentPositionMs();
+        long getTotalLengthMs();
         @Nullable VideoItem getCurrentItem();
         String formatTime(long ms);
         void showHud(String msg);
@@ -106,6 +111,70 @@ final class PlayerSleepBookmarkHelper {
         btnRow.addView(btnClear, cLp);
         root.addView(btnRow);
 
+        LinearLayout nudgeRow = new LinearLayout(act);
+        nudgeRow.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams nrLp = new LinearLayout.LayoutParams(-1, -2);
+        nrLp.topMargin = UiHelper.dp(act, 10);
+
+        TextView btnAMinus = UiHelper.makeSheetActionBtn(act, "A -1s", false, NexaTheme.pillBg(true), v -> {
+            long startMs = host.getAbStartMs();
+            if (startMs < 0L) { host.showHud("Set Point A first"); return; }
+            long nextA = Math.max(0L, startMs - 1000L);
+            long endMs = host.getAbEndMs();
+            if (endMs >= 0L && endMs <= nextA + 500L) endMs = -1L;
+            host.setAbRange(nextA, endMs);
+            syncLabel.run();
+            host.seekImmediateSilent(nextA);
+            host.showHud("Point A: " + host.formatTime(nextA));
+        });
+        TextView btnAPlus = UiHelper.makeSheetActionBtn(act, "A +1s", false, NexaTheme.pillBg(true), v -> {
+            long startMs = host.getAbStartMs();
+            if (startMs < 0L) { host.showHud("Set Point A first"); return; }
+            long maxLen = host.getTotalLengthMs();
+            long endMs = host.getAbEndMs();
+            long upper = endMs >= 0L ? (endMs - 600L) : (maxLen > 0L ? maxLen : Long.MAX_VALUE);
+            long nextA = Math.min(upper, startMs + 1000L);
+            if (nextA < 0L || (endMs >= 0L && endMs <= nextA + 500L)) {
+                host.showHud("Point A cannot pass Point B");
+                return;
+            }
+            host.setAbRange(nextA, endMs);
+            syncLabel.run();
+            host.seekImmediateSilent(nextA);
+            host.showHud("Point A: " + host.formatTime(nextA));
+        });
+        TextView btnBMinus = UiHelper.makeSheetActionBtn(act, "B -1s", false, NexaTheme.pillBg(true), v -> {
+            long endMs = host.getAbEndMs();
+            if (endMs < 0L) { host.showHud("Set Point B first"); return; }
+            long startMs = Math.max(0L, host.getAbStartMs());
+            long nextB = Math.max(startMs + 600L, endMs - 1000L);
+            if (nextB <= startMs + 500L) {
+                host.showHud("Point B must be after Point A");
+                return;
+            }
+            host.setAbRange(startMs, nextB);
+            syncLabel.run();
+            host.showHud("Point B: " + host.formatTime(nextB));
+        });
+        TextView btnBPlus = UiHelper.makeSheetActionBtn(act, "B +1s", false, NexaTheme.pillBg(true), v -> {
+            long endMs = host.getAbEndMs();
+            if (endMs < 0L) { host.showHud("Set Point B first"); return; }
+            long maxLen = host.getTotalLengthMs();
+            long nextB = maxLen > 0L ? Math.min(maxLen, endMs + 1000L) : (endMs + 1000L);
+            long startMs = Math.max(0L, host.getAbStartMs());
+            host.setAbRange(startMs, nextB);
+            syncLabel.run();
+            host.showHud("Point B: " + host.formatTime(nextB));
+        });
+        TextView[] nudges = {btnAMinus, btnAPlus, btnBMinus, btnBPlus};
+        for (int i = 0; i < nudges.length; i++) {
+            nudges[i].setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
+            LinearLayout.LayoutParams nlp = new LinearLayout.LayoutParams(0, UiHelper.dp(act, 48), 1f);
+            if (i < nudges.length - 1) nlp.setMarginEnd(UiHelper.dp(act, 6));
+            nudgeRow.addView(nudges[i], nlp);
+        }
+        root.addView(nudgeRow, nrLp);
+
         bs.setContentView(root);
         UiHelper.setupCompactPlayerSheet(bs);
         bs.setOnDismissListener(d -> host.endModal(token));
@@ -189,6 +258,31 @@ final class PlayerSleepBookmarkHelper {
                 tvLbl.setMaxLines(1);
                 tvLbl.setEllipsize(android.text.TextUtils.TruncateAt.END);
                 row.addView(tvLbl, new LinearLayout.LayoutParams(0, -2, 1f));
+
+                ImageView btnRename = new ImageView(act);
+                btnRename.setImageResource(R.drawable.ic_rename);
+                btnRename.setImageTintList(ColorStateList.valueOf(0xCCFFFFFF));
+                btnRename.setContentDescription("Rename bookmark");
+                int actPad = UiHelper.dp(act, 14);
+                btnRename.setPadding(actPad, actPad, actPad, actPad);
+                btnRename.setBackgroundResource(R.drawable.bg_player_btn_press);
+                btnRename.setOnClickListener(v -> {
+                    EditText et = UiHelper.styledInput(act, "Bookmark name", b.label);
+                    AlertDialog renDlg = UiHelper.showDialog(UiHelper.dialogBuilder(act)
+                            .setTitle("Rename Bookmark")
+                            .setView(UiHelper.wrapDialogInput(act, et))
+                            .setPositiveButton("Save", (d, w) -> {
+                                String newLbl = et.getText().toString().trim();
+                                if (!newLbl.isEmpty()) {
+                                    prefs.updateBookmarkLabel(cur.path, idx, newLbl);
+                                    rebuild[0].run();
+                                    host.showHud("Bookmark renamed");
+                                }
+                            })
+                            .setNegativeButton("Cancel", null));
+                    host.registerActiveDialog(renDlg);
+                });
+                row.addView(btnRename, new LinearLayout.LayoutParams(UiHelper.dp(act, 48), UiHelper.dp(act, 48)));
 
                 TextView btnDel = new TextView(act);
                 btnDel.setText("\u2715");

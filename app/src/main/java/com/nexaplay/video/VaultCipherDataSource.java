@@ -89,9 +89,13 @@ public final class VaultCipherDataSource {
         private static final long DEFAULT_DATA_OFFSET = 20L; // 4-byte "NXC1" + 16-byte IV
         private final SecretKey key;
         private final byte[] baseIv;
+        private final byte[] ivBuf = new byte[16];
         private final long dataOffset;
         private final RandomAccessFile raf;
         private final long logicalLength;
+        private Cipher cipher;
+        private byte[] rawBuf = new byte[0];
+        private byte[] plainBuf = new byte[0];
 
         CtrStreamReader(File file, SecretKey key, byte[] baseIv) throws IOException {
             this(file, key, baseIv, DEFAULT_DATA_OFFSET);
@@ -119,44 +123,54 @@ public final class VaultCipherDataSource {
 
             long alignedFileOffset = dataOffset + (blockIndex * 16L);
             int alignedReadLen = blockOffset + want;
-            byte[] raw = new byte[alignedReadLen];
+            if (rawBuf.length < alignedReadLen) {
+                rawBuf = new byte[Math.max(alignedReadLen, 65536)];
+            }
             raf.seek(alignedFileOffset);
             int got = 0;
             while (got < alignedReadLen) {
-                int n = raf.read(raw, got, alignedReadLen - got);
+                int n = raf.read(rawBuf, got, alignedReadLen - got);
                 if (n < 0) break;
                 got += n;
             }
             if (got <= blockOffset) return -1;
 
             try {
-                byte[] blockIv = addBlockCounter(baseIv, blockIndex);
-                Cipher c = Cipher.getInstance("AES/CTR/NoPadding");
-                c.init(Cipher.DECRYPT_MODE, key, new IvParameterSpec(blockIv));
-                byte[] plain = c.doFinal(raw, 0, got);
-                int copyLen = Math.min(want, plain.length - blockOffset);
+                fillBlockCounter(baseIv, blockIndex, ivBuf);
+                if (cipher == null) {
+                    cipher = Cipher.getInstance("AES/CTR/NoPadding");
+                }
+                cipher.init(Cipher.DECRYPT_MODE, key, new IvParameterSpec(ivBuf));
+                if (plainBuf.length < got) {
+                    plainBuf = new byte[Math.max(got, 65536)];
+                }
+                int plainLen = cipher.doFinal(rawBuf, 0, got, plainBuf, 0);
+                int copyLen = Math.min(want, plainLen - blockOffset);
                 if (copyLen <= 0) return -1;
-                System.arraycopy(plain, blockOffset, buffer, offset, copyLen);
+                System.arraycopy(plainBuf, blockOffset, buffer, offset, copyLen);
                 return copyLen;
             } catch (Exception e) {
+                cipher = null;
                 throw new IOException("AES-CTR decrypt failed", e);
             }
         }
 
-        private static byte[] addBlockCounter(byte[] baseIv, long blockOffset) {
-            byte[] iv = Arrays.copyOf(baseIv, 16);
+        private static void fillBlockCounter(byte[] baseIv, long blockOffset, byte[] outIv) {
+            System.arraycopy(baseIv, 0, outIv, 0, 16);
             long carry = blockOffset;
             for (int i = 15; i >= 0 && carry > 0L; i--) {
-                long sum = (iv[i] & 0xFFL) + (carry & 0xFFL);
-                iv[i] = (byte) (sum & 0xFFL);
+                long sum = (outIv[i] & 0xFFL) + (carry & 0xFFL);
+                outIv[i] = (byte) (sum & 0xFFL);
                 carry = (carry >>> 8) + (sum >>> 8);
             }
-            return iv;
         }
 
         @Override
         public void close() throws IOException {
             raf.close();
+            cipher = null;
+            rawBuf = new byte[0];
+            plainBuf = new byte[0];
         }
     }
 

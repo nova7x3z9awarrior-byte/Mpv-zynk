@@ -148,7 +148,7 @@ public final class EmbeddedSubtitleExtractor {
                 for (SubtitleCueParser.Cue cue : cues) {
                     dos.writeLong(cue.startMs);
                     dos.writeLong(cue.endMs);
-                    dos.writeUTF(cue.text != null ? cue.text : "");
+                    dos.writeUTF(truncateUtf8ForWriteUtf(cue.text));
                 }
             }
             dos.flush();
@@ -218,5 +218,22 @@ public final class EmbeddedSubtitleExtractor {
                 }
             }
         }
+    }
+
+    private static String truncateUtf8ForWriteUtf(@Nullable String s) {
+        if (s == null || s.isEmpty()) return "";
+        int bytes = 0;
+        int i = 0;
+        int len = s.length();
+        while (i < len) {
+            char c = s.charAt(i);
+            int charBytes = (c >= 0x0001 && c <= 0x007F) ? 1 : (c > 0x07FF ? 3 : 2);
+            if (bytes + charBytes > 65000) {
+                return s.substring(0, i);
+            }
+            bytes += charBytes;
+            i++;
+        }
+        return s;
     }
 }

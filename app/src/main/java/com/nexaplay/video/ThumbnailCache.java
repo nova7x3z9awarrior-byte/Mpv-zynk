@@ -75,9 +75,12 @@ public final class ThumbnailCache {
         try {
             Bitmap bmp = BitmapFactory.decodeFile(file.getAbsolutePath());
             if (bmp != null) {
-                // Touch timestamp for LRU ordering
-                //noinspection ResultOfMethodCallIgnored
-                file.setLastModified(System.currentTimeMillis());
+                // Touch timestamp for LRU ordering at most once per hour to avoid flash write churn
+                long now = System.currentTimeMillis();
+                if (now - file.lastModified() > 3_600_000L) {
+                    //noinspection ResultOfMethodCallIgnored
+                    file.setLastModified(now);
+                }
                 return bmp;
             }
         } catch (Exception ignored) {}

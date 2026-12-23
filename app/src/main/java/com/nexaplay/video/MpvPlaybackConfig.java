@@ -7,6 +7,8 @@ import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import is.xyz.mpv.MPVNode;
 import java.io.File;
+import java.io.FileOutputStream;
+import java.io.InputStream;
 import java.util.LinkedHashMap;
 import java.util.Locale;
 import java.util.Map;
@@ -16,6 +18,15 @@ import java.util.Map;
  * cache limits and MPV_EVENT_END_FILE node parsing.
  */
 public final class MpvPlaybackConfig {
+
+    public static final int CACHE_PROFILE_AUTO = 0;
+    public static final int CACHE_PROFILE_COMPACT = 1;
+    public static final int CACHE_PROFILE_BALANCED = 2;
+    public static final int CACHE_PROFILE_LARGE = 3;
+
+    public static final long LARGE_DEMUXER_MAX_BYTES = 67108864L;      // 64 MiB
+    public static final long LARGE_DEMUXER_MAX_BACK_BYTES = 33554432L; // 32 MiB
+    public static final int LARGE_DEMUXER_READAHEAD_SECS = 40;
 
     public static final long NEO_X_DEMUXER_MAX_BYTES = 41943040L;       // 40 MiB
     public static final long NEO_X_DEMUXER_MAX_BACK_BYTES = 25165824L;  // 24 MiB
@@ -111,6 +122,32 @@ public final class MpvPlaybackConfig {
 
     @NonNull
     public static CacheProfile resolveCacheProfile(@Nullable Context context) {
+        return resolveCacheProfile(context, CACHE_PROFILE_AUTO);
+    }
+
+    @NonNull
+    public static CacheProfile resolveCacheProfile(@Nullable Context context, int cacheProfileMode) {
+        if (cacheProfileMode == CACHE_PROFILE_COMPACT) {
+            return new CacheProfile(
+                    LOW_RAM_DEMUXER_MAX_BYTES,
+                    LOW_RAM_DEMUXER_MAX_BACK_BYTES,
+                    LOW_RAM_DEMUXER_READAHEAD_SECS,
+                    "compact");
+        }
+        if (cacheProfileMode == CACHE_PROFILE_BALANCED) {
+            return new CacheProfile(
+                    NEO_X_DEMUXER_MAX_BYTES,
+                    NEO_X_DEMUXER_MAX_BACK_BYTES,
+                    NEO_X_DEMUXER_READAHEAD_SECS,
+                    "balanced");
+        }
+        if (cacheProfileMode == CACHE_PROFILE_LARGE) {
+            return new CacheProfile(
+                    LARGE_DEMUXER_MAX_BYTES,
+                    LARGE_DEMUXER_MAX_BACK_BYTES,
+                    LARGE_DEMUXER_READAHEAD_SECS,
+                    "large");
+        }
         if (context == null) {
             return resolveCacheProfile(false, 0L, 0);
         }
@@ -126,6 +163,32 @@ public final class MpvPlaybackConfig {
             }
         } catch (Throwable ignored) {}
         return resolveCacheProfile(false, 0L, 0);
+    }
+
+    @NonNull
+    public static CacheProfile resolveCacheProfile(boolean isLowRamDevice, long totalMemoryBytes, int memoryClassMb, int cacheProfileMode) {
+        if (cacheProfileMode == CACHE_PROFILE_COMPACT) {
+            return new CacheProfile(
+                    LOW_RAM_DEMUXER_MAX_BYTES,
+                    LOW_RAM_DEMUXER_MAX_BACK_BYTES,
+                    LOW_RAM_DEMUXER_READAHEAD_SECS,
+                    "compact");
+        }
+        if (cacheProfileMode == CACHE_PROFILE_BALANCED) {
+            return new CacheProfile(
+                    NEO_X_DEMUXER_MAX_BYTES,
+                    NEO_X_DEMUXER_MAX_BACK_BYTES,
+                    NEO_X_DEMUXER_READAHEAD_SECS,
+                    "balanced");
+        }
+        if (cacheProfileMode == CACHE_PROFILE_LARGE) {
+            return new CacheProfile(
+                    LARGE_DEMUXER_MAX_BYTES,
+                    LARGE_DEMUXER_MAX_BACK_BYTES,
+                    LARGE_DEMUXER_READAHEAD_SECS,
+                    "large");
+        }
+        return resolveCacheProfile(isLowRamDevice, totalMemoryBytes, memoryClassMb);
     }
 
     @NonNull
@@ -176,13 +239,51 @@ public final class MpvPlaybackConfig {
         return "";
     }
 
+    @NonNull
+    public static String ensureSubFontsDir(@Nullable Context context) {
+        if (context == null) return "";
+        try {
+            File dir = new File(context.getFilesDir(), "mpv-fonts");
+            if (!dir.exists()) dir.mkdirs();
+            if (!dir.isDirectory()) return "";
+            copyRawFontIfMissing(context, R.font.roboto, new File(dir, "roboto.ttf"));
+            copyRawFontIfMissing(context, R.font.outfit, new File(dir, "outfit.ttf"));
+            copyRawFontIfMissing(context, R.font.plus_jakarta_sans, new File(dir, "plus_jakarta_sans.ttf"));
+            return dir.getAbsolutePath();
+        } catch (Throwable ignored) {}
+        return "";
+    }
+
+    private static void copyRawFontIfMissing(@NonNull Context context, int resId, @NonNull File dst) {
+        if (dst.isFile() && dst.length() > 1024L) return;
+        try (InputStream in = context.getResources().openRawResource(resId);
+             FileOutputStream out = new FileOutputStream(dst)) {
+            byte[] buf = new byte[8192];
+            int n;
+            while ((n = in.read(buf)) > 0) {
+                out.write(buf, 0, n);
+            }
+        } catch (Throwable ignored) {}
+    }
+
+    @NonNull
+    public static String mpvSubFontName(int fontIdx) {
+        switch (fontIdx) {
+            case 1: return "Outfit Thin";
+            case 2: return "Plus Jakarta Sans";
+            case 3: return "sans-serif";
+            case 0:
+            default: return "Roboto";
+        }
+    }
+
     public static final String AUDIO_BUFFER_LOW_LATENCY = "0.05"; // 50 ms
     public static final String AUDIO_BUFFER_ULTRA_LOW = "0.03";   // 30 ms
     public static final String AUDIO_BUFFER_BALANCED = "0.15";    // 150 ms (exact Neo-x default)
 
     @NonNull
     public static Map<String, String> buildOptions(@NonNull Context context, @NonNull PrefsManager prefs) {
-        return buildOptions(
+        Map<String, String> opts = buildOptions(
                 prefs.getDecoderMode(),
                 prefs.getAudioOutputMode(),
                 prefs.getAudioBufferMode(),
@@ -191,8 +292,14 @@ public final class MpvPlaybackConfig {
                 prefs.isSwAudioDecoder(),
                 prefs.isSubAutoLoad(),
                 prefs.getSubEncoding(),
-                resolveCacheProfile(context),
+                resolveCacheProfile(context, prefs.getCacheProfileMode()),
                 ensureShaderCacheDir(context));
+        String fontsDir = ensureSubFontsDir(context);
+        if (!fontsDir.isEmpty()) {
+            opts.put("sub-fonts-dir", fontsDir);
+        }
+        opts.put("sub-font", mpvSubFontName(prefs.getSubFont()));
+        return opts;
     }
 
     @NonNull
@@ -343,6 +450,9 @@ public final class MpvPlaybackConfig {
         if (swAudioDecoder) {
             opts.put("ad-lavc-threads", "0");
             opts.put("audio-spdif", "");
+        } else {
+            opts.put("ad-lavc-threads", "1");
+            opts.put("audio-spdif", "ac3,eac3,dts,dts-hd,truehd");
         }
 
         // Buffering & demuxer cache (Neo-x defaults on standard RAM devices)
@@ -366,7 +476,7 @@ public final class MpvPlaybackConfig {
         opts.put("sub-codepage", normalizeSubCodepage(subCodepage));
 
         // Neo-x stream/script hygiene
-        opts.put("tls-verify", "no");
+        opts.put("tls-verify", "yes");
         opts.put("load-scripts", "no");
 
         return opts;

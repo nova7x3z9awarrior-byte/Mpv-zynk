@@ -13,6 +13,7 @@ import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.ParcelFileDescriptor;
+import android.os.SystemClock;
 import android.provider.MediaStore;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
@@ -39,6 +40,7 @@ public final class NexaPlaybackEngineHolder {
         void onServiceNext();
         void onServicePrev();
         void onServiceCloseRequested();
+        void onServiceSleepTimerExpired(boolean closePlayer);
     }
 
     public static final class MpvTrack {
@@ -145,6 +147,9 @@ public final class NexaPlaybackEngineHolder {
     public volatile boolean isPausedByUser = false;
     public volatile boolean isMuted = false;
     public volatile boolean isEnded = false;
+    public volatile boolean pendingResumeApplied = true;
+    public volatile boolean loadingMediaInFlight = false;
+    public volatile boolean internalPauseForTransition = false;
 
     @Nullable public String activePlayPath;
     @Nullable public String activeKeyPath;
@@ -158,11 +163,16 @@ public final class NexaPlaybackEngineHolder {
     public int ratioMode = 0;
     public int videoRotationDeg = 0;
     public boolean isMirrored = false;
+    public boolean isNightMode = false;
     public float zoomScale = 1.0f;
+    public float panX = 0f;
+    public float panY = 0f;
     public float currentSpeed = 1.0f;
     public long audioDelayMs = 0L;
     public long subDelayMs = 0L;
     public int subSpeedPercent = 100;
+    public long abStartMs = -1L;
+    public long abEndMs = -1L;
     public volatile long totalLen = 0L;
     public volatile long lastPosMs = 0L;
     public int videoWidth = 0;
@@ -172,6 +182,8 @@ public final class NexaPlaybackEngineHolder {
     public boolean usingExternalSubtitle = false;
     @Nullable public String externalSubtitleName;
     @Nullable public List<SubtitleCueParser.Cue> activeExternalCues;
+    @Nullable public String activeExternalAudioPath;
+    @Nullable private String pendingHeadlessExternalAudioPath;
 
     public volatile boolean activeIsVaultItem = false;
     public volatile long activeVaultSessionGen = -1L;
@@ -186,6 +198,10 @@ public final class NexaPlaybackEngineHolder {
     @Nullable private Context appContext;
     private volatile boolean headlessMode = false;
     @Nullable private MPV.EventObserver headlessObserver;
+    private long sleepDeadlineElapsedMs = 0L;
+    private boolean sleepAtEnd = false;
+    private boolean sleepAtQueueEnd = false;
+    private final Runnable sleepTimerRun = this::handleSleepTimerExpired;
 
     public String lastAppliedAf = "";
     public String lastAppliedVo = "null";
@@ -193,6 +209,7 @@ public final class NexaPlaybackEngineHolder {
     @Nullable public String savedVidBeforeDetach = null;
     @Nullable public Boolean lastAppliedHdrToneMapping;
     public int lastAppliedAudioBufferMode = -1;
+    public int lastAppliedCacheProfileMode = -1;
 
     public static String mpvAudioOutputValue(int audioOutMode) {
         return MpvPlaybackConfig.mpvAudioOutputValue(audioOutMode);
@@ -251,6 +268,7 @@ public final class NexaPlaybackEngineHolder {
                 savedVidBeforeDetach = null;
                 lastAppliedHdrToneMapping = prefs.isHdrToneMappingEnabled();
                 lastAppliedAudioBufferMode = prefs.getAudioBufferMode();
+                lastAppliedCacheProfileMode = prefs.getCacheProfileMode();
                 return mpvInitialized ? instance : null;
             } catch (Throwable t) {
                 mpv = null;
@@ -263,6 +281,10 @@ public final class NexaPlaybackEngineHolder {
     }
 
     public void applyRuntimeHdrAndAudioOptions(@Nullable PrefsManager prefs) {
+        applyRuntimeHdrAndAudioOptions(appContext, prefs);
+    }
+
+    public void applyRuntimeHdrAndAudioOptions(@Nullable Context context, @Nullable PrefsManager prefs) {
         MPV instance = mpv;
         if (instance == null || !mpvInitialized || prefs == null) return;
         synchronized (mpvLock) {
@@ -280,6 +302,15 @@ public final class NexaPlaybackEngineHolder {
                 if (lastAppliedAudioBufferMode != wantBufMode) {
                     instance.setPropertyString("audio-buffer", MpvPlaybackConfig.mpvAudioBufferValue(wantBufMode));
                     lastAppliedAudioBufferMode = wantBufMode;
+                }
+                int wantCacheMode = prefs.getCacheProfileMode();
+                if (lastAppliedCacheProfileMode != wantCacheMode) {
+                    MpvPlaybackConfig.CacheProfile cp = MpvPlaybackConfig.resolveCacheProfile(
+                            context != null ? context : appContext, wantCacheMode);
+                    instance.setPropertyString("demuxer-readahead-secs", String.valueOf(cp.demuxerReadaheadSecs));
+                    instance.setPropertyString("demuxer-max-bytes", String.valueOf(cp.demuxerMaxBytes));
+                    instance.setPropertyString("demuxer-max-back-bytes", String.valueOf(cp.demuxerMaxBackBytes));
+                    lastAppliedCacheProfileMode = wantCacheMode;
                 }
             } catch (Throwable ignored) {}
         }
@@ -348,6 +379,12 @@ public final class NexaPlaybackEngineHolder {
                             mainHandler.post(() -> {
                                 if (!headlessMode || (attachedCallbacks != null && activityInForeground)) return;
                                 if ("pause".equals(property)) {
+                                    if (value && (internalPauseForTransition || loadingMediaInFlight)) {
+                                        return;
+                                    }
+                                    if (!value) {
+                                        internalPauseForTransition = false;
+                                    }
                                     isPausedByUser = value;
                                     updateSessionState(value ? PlaybackState.STATE_PAUSED : PlaybackState.STATE_PLAYING);
                                     if (appContext != null) NexaPlaybackService.updateIfRunning(appContext);
@@ -359,11 +396,23 @@ public final class NexaPlaybackEngineHolder {
                         }
 
                         @Override public void event(int eventId, @Nullable MPVNode data) {
+                            if (eventId == MPV.mpvEvent.MPV_EVENT_FILE_LOADED) {
+                                mainHandler.post(() -> {
+                                    loadingMediaInFlight = false;
+                                    pendingResumeApplied = true;
+                                    internalPauseForTransition = false;
+                                    applyHeadlessAudioTrackOnLoad();
+                                });
+                                return;
+                            }
                             if (eventId != MPV.mpvEvent.MPV_EVENT_END_FILE) return;
                             MpvPlaybackConfig.EndFileInfo info = MpvPlaybackConfig.parseEndFileEvent(data);
                             if (!info.isError || !headlessMode || (attachedCallbacks != null && activityInForeground)) return;
                             mainHandler.post(() -> {
                                 if (!headlessMode || (attachedCallbacks != null && activityInForeground)) return;
+                                loadingMediaInFlight = false;
+                                pendingResumeApplied = true;
+                                internalPauseForTransition = false;
                                 isPausedByUser = true;
                                 updateSessionState(PlaybackState.STATE_ERROR);
                                 if (appContext != null) NexaPlaybackService.updateIfRunning(appContext);
@@ -411,6 +460,12 @@ public final class NexaPlaybackEngineHolder {
             pm.savePosition(finished.path, 0L);
             pm.setCompleted(finished.path, true);
         }
+        if (sleepAtEnd) {
+            sleepAtEnd = false;
+            isEnded = true;
+            handleSleepTimerExpired();
+            return;
+        }
         boolean hasList = PlaylistHolder.currentList != null && !PlaylistHolder.currentList.isEmpty();
         boolean hasNext = hasList && PlaylistHolder.currentIndex + 1 < PlaylistHolder.currentList.size();
         if (repeatMode == 1 && hasList) {
@@ -421,11 +476,151 @@ public final class NexaPlaybackEngineHolder {
         } else if (repeatMode == 2 && hasList) {
             PlaylistHolder.currentIndex = 0;
             playHeadlessCurrentIndex(ctx);
+        } else if (sleepAtQueueEnd) {
+            sleepAtQueueEnd = false;
+            isEnded = true;
+            handleSleepTimerExpired();
         } else {
             isEnded = true;
             isPausedByUser = true;
             updateSessionState(PlaybackState.STATE_STOPPED);
             NexaPlaybackService.updateIfRunning(ctx);
+        }
+    }
+
+    public void scheduleSleepTimer(@Nullable Context context, long delayMs, boolean atEndOfVideo, boolean atEndOfQueue) {
+        if (context != null) appContext = context.getApplicationContext();
+        mainHandler.removeCallbacks(sleepTimerRun);
+        sleepAtEnd = atEndOfVideo;
+        sleepAtQueueEnd = atEndOfQueue;
+        if (!atEndOfVideo && !atEndOfQueue && delayMs > 0L) {
+            sleepDeadlineElapsedMs = SystemClock.elapsedRealtime() + delayMs;
+            mainHandler.postDelayed(sleepTimerRun, delayMs);
+        } else {
+            sleepDeadlineElapsedMs = 0L;
+        }
+    }
+
+    public void cancelSleepTimer() {
+        mainHandler.removeCallbacks(sleepTimerRun);
+        sleepDeadlineElapsedMs = 0L;
+        sleepAtEnd = false;
+        sleepAtQueueEnd = false;
+    }
+
+    public long getSleepTimerRemainingMs() {
+        if (sleepDeadlineElapsedMs <= 0L) return 0L;
+        return Math.max(0L, sleepDeadlineElapsedMs - SystemClock.elapsedRealtime());
+    }
+
+    public boolean isSleepAtEnd() { return sleepAtEnd; }
+
+    public boolean isSleepAtQueueEnd() { return sleepAtQueueEnd; }
+
+    private void handleSleepTimerExpired() {
+        mainHandler.removeCallbacks(sleepTimerRun);
+        sleepDeadlineElapsedMs = 0L;
+        sleepAtEnd = false;
+        sleepAtQueueEnd = false;
+        Context ctx = appContext;
+        boolean closePlayer = ctx != null && new PrefsManager(ctx.getApplicationContext()).getSleepTimerAction() == 1;
+        AttachedPlayerCallbacks cb = attachedCallbacks;
+        if (cb != null) {
+            cb.onServiceSleepTimerExpired(closePlayer);
+            return;
+        }
+        MPV instance = mpv;
+        if (instance != null && mpvInitialized) {
+            synchronized (mpvLock) {
+                if (instance == mpv && mpvInitialized && instance.isInitialized()) {
+                    try { instance.setPropertyBoolean("pause", true); } catch (Throwable ignored) {}
+                }
+            }
+        }
+        isPausedByUser = true;
+        abandonAudioFocusCompat(ctx);
+        savePositionIfPossible(ctx);
+        updateSessionState(PlaybackState.STATE_PAUSED);
+        if (ctx != null) {
+            NexaPlaybackService.updateIfRunning(ctx);
+            if (closePlayer) {
+                stopAndReleaseAll(ctx);
+            }
+        }
+    }
+
+    private void applyHeadlessAudioTrackOnLoad() {
+        MPV instance = mpv;
+        Context ctx = appContext;
+        if (instance == null || !mpvInitialized || ctx == null) return;
+        String extPath = pendingHeadlessExternalAudioPath;
+        pendingHeadlessExternalAudioPath = null;
+        if (extPath != null && !extPath.isEmpty()) {
+            File extFile = new File(extPath);
+            if (extFile.exists() && extFile.canRead()) {
+                synchronized (mpvLock) {
+                    if (instance == mpv && mpvInitialized && instance.isInitialized()) {
+                        try {
+                            instance.command(new String[]{"audio-add", extPath, "select"});
+                            activeExternalAudioPath = extPath;
+                            return;
+                        } catch (Throwable ignored) {}
+                    }
+                }
+            }
+        }
+        PrefsManager pm = new PrefsManager(ctx.getApplicationContext());
+        String savedAud = (!activeIsVaultItem && activeKeyPath != null) ? pm.getSavedAudioTrackSpec(activeKeyPath) : null;
+        List<MpvTrack> audioTracks = parseTrackList(instance, "audio");
+        if ("DISABLE".equals(savedAud)) {
+            synchronized (mpvLock) {
+                if (instance == mpv && mpvInitialized && instance.isInitialized()) {
+                    try { instance.setPropertyString("aid", "no"); } catch (Throwable ignored) {}
+                }
+            }
+            return;
+        }
+        if (savedAud != null && !savedAud.isEmpty() && !savedAud.startsWith("EXT_FILE:")) {
+            String[] parts = savedAud.split("\\|", -1);
+            int wantId = -1;
+            String wantName = parts.length >= 3 ? parts[2].trim().toLowerCase(Locale.US) : "";
+            if (savedAud.startsWith("MPV|") && parts.length >= 2) {
+                try { wantId = Integer.parseInt(parts[1]); } catch (Exception ignored) {}
+            }
+            int matchId = -1;
+            for (MpvTrack t : audioTracks) {
+                if (!wantName.isEmpty() && t.displayLabel().trim().toLowerCase(Locale.US).equals(wantName)) {
+                    matchId = t.id;
+                    break;
+                }
+            }
+            if (matchId < 0 && wantId >= 0) {
+                for (MpvTrack t : audioTracks) {
+                    if (t.id == wantId) { matchId = t.id; break; }
+                }
+            }
+            if (matchId >= 0) {
+                synchronized (mpvLock) {
+                    if (instance == mpv && mpvInitialized && instance.isInitialized()) {
+                        try { instance.setPropertyInt("aid", matchId); } catch (Throwable ignored) {}
+                    }
+                }
+            }
+            return;
+        }
+        String alang = pm.getPreferredAudioLang().trim().toLowerCase(Locale.US);
+        if (!alang.isEmpty()) {
+            for (MpvTrack t : audioTracks) {
+                if ((t.lang.toLowerCase(Locale.US).contains(alang)
+                        || t.title.toLowerCase(Locale.US).contains(alang)) && !t.selected) {
+                    synchronized (mpvLock) {
+                        if (instance == mpv && mpvInitialized && instance.isInitialized()) {
+                            try { instance.setPropertyInt("aid", t.id); } catch (Throwable ignored) {}
+                        }
+                    }
+                    break;
+                }
+            }
         }
     }
 
@@ -565,6 +760,7 @@ public final class NexaPlaybackEngineHolder {
         if (context == null || activeKeyPath == null || activeIsVaultItem) return;
         VideoItem item = getCurrentPlaylistItem();
         if (item != null && item.isVaultItem) return;
+        if (loadingMediaInFlight || !pendingResumeApplied) return;
         PrefsManager pm = new PrefsManager(context.getApplicationContext());
         if (isEnded) {
             pm.savePosition(activeKeyPath, 0L);
@@ -715,17 +911,45 @@ public final class NexaPlaybackEngineHolder {
         activePlayPath = playPath;
         activeTitle = item.title != null ? item.title : "Media";
         activeFolderName = item.folderName;
+        activeExternalCues = null;
+        externalSubtitleName = null;
+        usingExternalSubtitle = false;
+        activeExternalAudioPath = null;
+        pendingHeadlessExternalAudioPath = null;
+        abStartMs = -1L;
+        abEndMs = -1L;
+        panX = 0f;
+        panY = 0f;
         totalLen = Math.max(0L, item.duration);
         lastPosMs = 0L;
         isPausedByUser = false;
         isEnded = false;
         PlaylistHolder.lastPlayedPath = item.path;
 
+        if (!isVault && keyPath != null) {
+            String savedAud = pm.getSavedAudioTrackSpec(keyPath);
+            if (savedAud != null && savedAud.startsWith("EXT_FILE:")) {
+                String path = savedAud.substring("EXT_FILE:".length());
+                File af = new File(path);
+                if (af.exists() && af.canRead()) {
+                    pendingHeadlessExternalAudioPath = af.getAbsolutePath();
+                }
+            }
+        }
+
         long startPos = 0L;
         if (!isVault) {
             pm.addHistory(item.path, item.title);
             pm.markWatched(item.path);
-            startPos = pm.isResumeEnabled() ? PrefsManager.computeResumeBackstepMs(pm.getPosition(item.path), item.duration) : 0L;
+            if (pm.getResumeBehavior() == PrefsManager.RESUME_ALWAYS) {
+                startPos = PrefsManager.computeResumeBackstepMs(pm.getPosition(item.path), item.duration);
+            }
+        }
+        loadingMediaInFlight = true;
+        internalPauseForTransition = true;
+        pendingResumeApplied = (startPos <= 0L);
+        if (startPos > 0L) {
+            lastPosMs = startPos;
         }
         updateSessionMetadata(item);
         syncHeadlessAudioFocus(appContext, true);
@@ -762,7 +986,7 @@ public final class NexaPlaybackEngineHolder {
                 applyAudioFilter(pm);
                 String startOpt = (startPos > 500L) ? String.format(Locale.US, "%.2f", startPos / 1000.0) : "none";
                 instance.setPropertyString("start", startOpt);
-                instance.command(new String[]{"loadfile", loadTarget});
+                instance.command(new String[]{"loadfile", loadTarget, "replace"});
                 instance.setPropertyBoolean("pause", false);
             }
             updateSessionState(PlaybackState.STATE_PLAYING);
@@ -858,7 +1082,7 @@ public final class NexaPlaybackEngineHolder {
     }
 
     public void stopAndReleasePlayerOnly() {
-        headlessMode = false;
+        cancelSleepTimer();
         mainHandler.removeCallbacksAndMessages(null);
         MPV instance;
         MPV.EventObserver obs;
@@ -898,6 +1122,14 @@ public final class NexaPlaybackEngineHolder {
         activeVaultSessionGen = -1L;
         isPausedByUser = false;
         isEnded = false;
+        isNightMode = false;
+        abStartMs = -1L;
+        abEndMs = -1L;
+        panX = 0f;
+        panY = 0f;
+        pendingResumeApplied = true;
+        loadingMediaInFlight = false;
+        internalPauseForTransition = false;
         totalLen = 0L;
         activeTitle = null;
         activeFolderName = null;
@@ -906,27 +1138,36 @@ public final class NexaPlaybackEngineHolder {
         activeExternalCues = null;
         externalSubtitleName = null;
         usingExternalSubtitle = false;
+        activeExternalAudioPath = null;
+        pendingHeadlessExternalAudioPath = null;
         hwdecCurrent = null;
         lastAppliedAf = "";
         lastAppliedVo = "null";
         lastAppliedHdrToneMapping = null;
         lastAppliedAudioBufferMode = -1;
+        lastAppliedCacheProfileMode = -1;
         lastPosMs = 0L;
         cleanupTempFiles();
+    }
+
+    public void releaseMediaSessionAndFocus(@Nullable Context context) {
+        if (context != null) {
+            abandonAudioFocusCompat(context);
+        }
+        focusListener = null;
+        audioFocusRequestObj = null;
+        if (mediaSession != null) {
+            try { mediaSession.setActive(false); mediaSession.release(); } catch (Exception ignored) {}
+            mediaSession = null;
+        }
     }
 
     public void stopAndReleaseAll(@Nullable Context context) {
         if (context != null) {
             savePositionIfPossible(context);
             NexaPlaybackService.stopService(context);
-            abandonAudioFocusCompat(context);
-            focusListener = null;
-            audioFocusRequestObj = null;
         }
-        if (mediaSession != null) {
-            try { mediaSession.setActive(false); mediaSession.release(); } catch (Exception ignored) {}
-            mediaSession = null;
-        }
+        releaseMediaSessionAndFocus(context);
         stopAndReleasePlayerOnly();
         bgServiceActive = false;
     }

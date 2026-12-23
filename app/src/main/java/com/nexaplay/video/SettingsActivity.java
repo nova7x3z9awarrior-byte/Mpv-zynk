@@ -287,6 +287,7 @@ public class SettingsActivity extends AppCompatActivity {
         addS(R.drawable.ic_decoder, "10-bit / HDR tone-mapping", "Off by default for fast GPU startup (Mobius when enabled)", prefs.isHdrToneMappingEnabled(), v -> prefs.setHdrToneMappingEnabled(v));
         addC(R.drawable.ic_volume, "Audio output engine", new String[]{"Auto (AudioTrack + OpenSL ES)", "OpenSL ES (Low Latency)", "AudioTrack Direct"}, prefs.getAudioOutputMode(), i -> prefs.setAudioOutputMode(i));
         addC(R.drawable.ic_volume, "Audio buffer latency", new String[]{"Low Latency (50 ms)", "Ultra-Low (30 ms)", "Balanced (150 ms, Default)"}, prefs.getAudioBufferMode(), i -> prefs.setAudioBufferMode(i));
+        addC(R.drawable.ic_decoder, "Buffering & demuxer cache", new String[]{"Auto (RAM-aware)", "Compact (16 MB / 12s)", "Balanced / Neo-x (40 MB / 25s)", "Large (64 MB / 40s)"}, prefs.getCacheProfileMode(), i -> prefs.setCacheProfileMode(i));
         addS(R.drawable.ic_equalizer, "Anti-pop startup fade-in", "Smooth fade to eliminate playback and seek click", prefs.isStartupFadeEnabled(), v -> prefs.setStartupFadeEnabled(v));
         int[] fadeDurations = {120, 280, 450, 650};
         String[] fadeLabels = {"Fast (120 ms)", "Balanced (280 ms)", "Smooth (450 ms)", "Cinema (650 ms)"};
@@ -365,13 +366,22 @@ public class SettingsActivity extends AppCompatActivity {
             MainActivity.markLibraryDirty();
             Toast.makeText(this, "Hidden folders restored", Toast.LENGTH_SHORT).show();
         });
-        long thumbBytes = ThumbnailCache.getDiskCacheSizeBytes(this);
-        String thumbSizeLabel = Formatter.formatFileSize(this, Math.max(0L, thumbBytes));
-        addA(R.drawable.ic_delete,
+        final TextView thumbSubTv = addA(R.drawable.ic_delete,
                 getString(R.string.settings_clear_cache_title),
-                "Cached thumbnails on disk (" + thumbSizeLabel + ")",
+                "Cached thumbnails on disk (Calculating...)",
                 "Clear",
                 this::confirmClearThumbnailCache);
+        final Context appCtx = getApplicationContext();
+        Thread cacheSizeThread = new Thread(() -> {
+            long thumbBytes = ThumbnailCache.getDiskCacheSizeBytes(appCtx);
+            String thumbSizeLabel = Formatter.formatFileSize(appCtx, Math.max(0L, thumbBytes));
+            runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed() || thumbSubTv == null) return;
+                thumbSubTv.setText("Cached thumbnails on disk (" + thumbSizeLabel + ")");
+            });
+        }, "nexa-cache-size");
+        cacheSizeThread.setDaemon(true);
+        cacheSizeThread.start();
         addA(R.drawable.ic_history,
                 getString(R.string.settings_clear_history_title),
                 getString(R.string.settings_clear_history_sub),
@@ -856,10 +866,12 @@ public class SettingsActivity extends AppCompatActivity {
         return full;
     }
 
-    private void addA(@DrawableRes int iconRes, String t, String s, String actionLabel, Runnable a) {
+    @Nullable
+    private TextView addA(@DrawableRes int iconRes, String t, String s, String actionLabel, Runnable a) {
         boolean dark = prefs.isDarkMode();
         LinearLayout r = plainSettingRow(iconRes);
-        r.addView(buildTitleSubColumn(t, s));
+        LinearLayout col = buildTitleSubColumn(t, s);
+        r.addView(col);
 
         if (actionLabel != null && !actionLabel.isEmpty()) {
             TextView tvAct = new TextView(this);
@@ -873,6 +885,7 @@ public class SettingsActivity extends AppCompatActivity {
         r.setTag(t + " " + s + " " + actionLabel);
         r.setOnClickListener(v -> a.run());
         appendRowToSection(r);
+        return col.getChildCount() > 1 ? (TextView) col.getChildAt(1) : null;
     }
 
     private void addI(@DrawableRes int iconRes, String t, String s) {

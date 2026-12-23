@@ -73,7 +73,7 @@ final class MainFileOpsHelper {
         }
         if (!uris.isEmpty()) {
             Intent i = new Intent(Intent.ACTION_SEND_MULTIPLE);
-            i.setType("*/*");
+            i.setType("video/*");
             i.putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris);
             i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
             try {
@@ -159,7 +159,8 @@ final class MainFileOpsHelper {
                 String text = MediaProbeHelper.buildDiagnosticsText(
                         item, probe, null,
                         MediaProbeHelper.resolveAutoDecoderDecision(prefs.getDecoderMode(), probe, item.duration, prefs.hasActiveVideoFilters()),
-                        prefs.getDecoderMode(), prefs.getAudioOutputMode(), prefs.getDefaultSpeed());
+                        prefs.getDecoderMode(), prefs.getAudioOutputMode(), prefs.getDefaultSpeed(),
+                        prefs.isHdrToneMappingEnabled());
                 mainHandler.post(() -> {
                     if (act.isFinishing() || act.isDestroyed()) return;
                     if (waitDlg.isShowing()) waitDlg.dismiss();
@@ -187,10 +188,16 @@ final class MainFileOpsHelper {
 
     static void deleteEmptyDirs(@Nullable List<File> dirs) {
         if (dirs == null || dirs.isEmpty()) return;
-        for (File dir : dirs) {
+        ArrayList<File> sorted = new ArrayList<>(dirs);
+        sorted.sort((a, b) -> {
+            int la = a != null ? a.getAbsolutePath().length() : 0;
+            int lb = b != null ? b.getAbsolutePath().length() : 0;
+            return Integer.compare(lb, la);
+        });
+        for (File dir : sorted) {
             if (dir == null || !dir.isDirectory()) continue;
             File[] rem = dir.listFiles();
-            if (rem == null || rem.length == 0) {
+            if (rem != null && rem.length == 0) {
                 //noinspection ResultOfMethodCallIgnored
                 dir.delete();
             }

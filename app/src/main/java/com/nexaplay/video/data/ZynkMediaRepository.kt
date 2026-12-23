@@ -62,19 +62,38 @@ class ZynkMediaRepository private constructor(
                 cachedVideosReady = true
             }
             val states = db.playbackStateDao().getAllBlocking()
-            stateMap.clear()
             for (s in states) {
-                stateMap[s.path] = s
+                stateMap.putIfAbsent(s.path, s)
             }
             val history = db.historyDao().getRecentBlocking(60)
-            historyList.clear()
-            historyList.addAll(history)
+            if (history.isNotEmpty()) {
+                val existingPaths = HashSet<String>(historyList.size)
+                for (h in historyList) existingPaths.add(h.path)
+                val mergedHistory = ArrayList<HistoryEntryEntity>(historyList.size + history.size)
+                mergedHistory.addAll(historyList)
+                for (h in history) {
+                    if (existingPaths.add(h.path)) {
+                        mergedHistory.add(h)
+                    }
+                }
+                while (mergedHistory.size > 60) {
+                    mergedHistory.removeAt(mergedHistory.size - 1)
+                }
+                historyList.clear()
+                historyList.addAll(mergedHistory)
+            }
             val allBookmarks = db.bookmarkDao().getAllBlocking()
-            bookmarksMap.clear()
+            val dbBookmarksByPath = HashMap<String, ArrayList<BookmarkEntity>>()
             for (bm in allBookmarks) {
-                val lock = bookmarkLock(bm.videoPath)
+                dbBookmarksByPath.getOrPut(bm.videoPath) { ArrayList() }.add(bm)
+            }
+            for ((path, dbList) in dbBookmarksByPath) {
+                val lock = bookmarkLock(path)
                 synchronized(lock) {
-                    bookmarksMap.getOrPut(bm.videoPath) { ArrayList() }.add(bm)
+                    val existing = bookmarksMap[path]
+                    if (existing == null || existing.isEmpty()) {
+                        bookmarksMap[path] = dbList
+                    }
                 }
             }
             hydrated = true
@@ -243,15 +262,17 @@ class ZynkMediaRepository private constructor(
         }
         val out = ArrayList<CachedVideoEntity>()
         try {
+            val fileLen = file.length()
+            if (fileLen <= 0L || fileLen > 25L * 1024L * 1024L) return emptyList()
             FileInputStream(file).use { fis ->
-                val data = ByteArray(file.length().toInt())
+                val data = ByteArray(fileLen.toInt())
                 var r = 0
                 while (r < data.size) {
                     val n = fis.read(data, r, data.size - r)
                     if (n < 0) break
                     r += n
                 }
-                val arr = JSONArray(String(data, Charsets.UTF_8))
+                val arr = JSONArray(String(data, 0, r, Charsets.UTF_8))
                 for (i in 0 until arr.length()) {
                     val o = arr.optJSONObject(i) ?: continue
                     val path = o.optString("p", "")

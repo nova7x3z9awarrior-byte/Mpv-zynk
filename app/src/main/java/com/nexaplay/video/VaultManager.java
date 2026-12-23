@@ -64,10 +64,29 @@ public class VaultManager {
     public static final String RESTORE_FOLDER_NAME = "Zynk Vault";
     public static final int MAX_PIN_ATTEMPTS = 10;
     public static final long LOCKOUT_DURATION_MS = 60_000L;
+    public static final int MAX_RECOVERY_ATTEMPTS = 5;
+    public static final long RECOVERY_LOCKOUT_DURATION_MS = 60_000L;
     private static final int STREAM_BUF_BYTES = 1024 * 1024; // 1 MB zero-alloc AES-CTR streaming buffer
+    private static final String TAG = "VaultManager";
+    private static final Object PFD_THREAD_LOCK = new Object();
+    private static HandlerThread sharedPfdThread;
+    private static Handler sharedPfdHandler;
     private final Context context;
     private final SharedPreferences prefs;
     @Nullable private final SecretKey testKeyOverride;
+    @Nullable private volatile String lastStreamError;
+
+    private static Handler getSharedPfdHandler() {
+        synchronized (PFD_THREAD_LOCK) {
+            if (sharedPfdThread == null || !sharedPfdThread.isAlive()) {
+                sharedPfdThread = new HandlerThread("zynk-vault-pfd");
+                sharedPfdThread.setDaemon(true);
+                sharedPfdThread.start();
+                sharedPfdHandler = new Handler(sharedPfdThread.getLooper());
+            }
+            return sharedPfdHandler;
+        }
+    }
 
     public static final class LockOutcome {
         public enum Status {
@@ -255,7 +274,81 @@ public class VaultManager {
         prefs.edit()
                 .putString("recovery_salt", Base64.encodeToString(salt, Base64.NO_WRAP))
                 .putString("recovery_hash", hashPin(clean, salt))
+                .putInt("recovery_fail_count", 0)
+                .putLong("recovery_lock_until_ms", 0L)
+                .putLong("recovery_lock_until_elapsed_ms", 0L)
                 .commit();
+    }
+
+    public int getFailedRecoveryAttempts() {
+        return Math.max(0, prefs.getInt("recovery_fail_count", 0));
+    }
+
+    public int getRemainingRecoveryAttempts() {
+        return Math.max(0, MAX_RECOVERY_ATTEMPTS - getFailedRecoveryAttempts());
+    }
+
+    public long getRecoveryLockoutRemainingMs() {
+        long untilElapsed = prefs.getLong("recovery_lock_until_elapsed_ms", 0L);
+        long nowElapsed = android.os.SystemClock.elapsedRealtime();
+        if (untilElapsed > 0L) {
+            long rem = untilElapsed - nowElapsed;
+            if (rem > 0L && rem <= RECOVERY_LOCKOUT_DURATION_MS + 5_000L) {
+                return rem;
+            }
+            if (rem <= 0L) {
+                prefs.edit()
+                        .putLong("recovery_lock_until_elapsed_ms", 0L)
+                        .putLong("recovery_lock_until_ms", 0L)
+                        .commit();
+                return 0L;
+            }
+        }
+        long untilWall = prefs.getLong("recovery_lock_until_ms", 0L);
+        if (untilWall <= 0L) return 0L;
+        long remWall = untilWall - System.currentTimeMillis();
+        if (remWall <= 0L) {
+            prefs.edit()
+                    .putLong("recovery_lock_until_elapsed_ms", 0L)
+                    .putLong("recovery_lock_until_ms", 0L)
+                    .commit();
+            return 0L;
+        }
+        long clamped = Math.min(remWall, RECOVERY_LOCKOUT_DURATION_MS);
+        prefs.edit().putLong("recovery_lock_until_elapsed_ms", nowElapsed + clamped).commit();
+        return clamped;
+    }
+
+    public void resetRecoveryLockout() {
+        prefs.edit()
+                .putInt("recovery_fail_count", 0)
+                .putLong("recovery_lock_until_ms", 0L)
+                .putLong("recovery_lock_until_elapsed_ms", 0L)
+                .commit();
+    }
+
+    public PinCheckResult checkRecoveryWithLockout(String secret) {
+        long lockedMs = getRecoveryLockoutRemainingMs();
+        if (lockedMs > 0L) {
+            return new PinCheckResult(false, true, lockedMs, getFailedRecoveryAttempts(), 0);
+        }
+        if (verifyRecoverySecret(secret)) {
+            resetRecoveryLockout();
+            return new PinCheckResult(true, false, 0L, 0, MAX_RECOVERY_ATTEMPTS);
+        }
+        int nextFails = getFailedRecoveryAttempts() + 1;
+        if (nextFails >= MAX_RECOVERY_ATTEMPTS) {
+            long untilWall = System.currentTimeMillis() + RECOVERY_LOCKOUT_DURATION_MS;
+            long untilElapsed = android.os.SystemClock.elapsedRealtime() + RECOVERY_LOCKOUT_DURATION_MS;
+            prefs.edit()
+                    .putInt("recovery_fail_count", nextFails)
+                    .putLong("recovery_lock_until_ms", untilWall)
+                    .putLong("recovery_lock_until_elapsed_ms", untilElapsed)
+                    .commit();
+            return new PinCheckResult(false, true, RECOVERY_LOCKOUT_DURATION_MS, nextFails, 0);
+        }
+        prefs.edit().putInt("recovery_fail_count", nextFails).commit();
+        return new PinCheckResult(false, false, 0L, nextFails, MAX_RECOVERY_ATTEMPTS - nextFails);
     }
 
     public boolean verifyRecoverySecret(String secret) {
@@ -416,7 +509,7 @@ public class VaultManager {
             return new LockOutcome(LockOutcome.Status.FAILED, item, null, null, null);
         }
 
-        saveMeta(item, encName);
+        saveMeta(item, encName, true);
 
         if (isSaf) {
             boolean safDeleted = false;
@@ -424,6 +517,7 @@ public class VaultManager {
                 safDeleted = DocumentsContract.deleteDocument(context.getContentResolver(), Uri.parse(item.path));
             } catch (Exception ignored) {}
             if (safDeleted) {
+                markMetaConfirmed(encName);
                 return new LockOutcome(LockOutcome.Status.LOCKED_AND_REMOVED, item, encName, resolvedUri, null);
             }
             deleteVaultByFileName(encName);
@@ -436,6 +530,7 @@ public class VaultManager {
             srcGone = !src.exists();
         }
         if (srcGone) {
+            markMetaConfirmed(encName);
             if (resolvedUri != null) {
                 try { context.getContentResolver().delete(resolvedUri, null, null); } catch (Exception ignored) {}
             }
@@ -447,6 +542,7 @@ public class VaultManager {
             try {
                 int rows = context.getContentResolver().delete(resolvedUri, null, null);
                 if (rows > 0 && !src.exists()) {
+                    markMetaConfirmed(encName);
                     MediaScannerConnection.scanFile(context, new String[]{item.path}, null, null);
                     return new LockOutcome(LockOutcome.Status.LOCKED_AND_REMOVED, item, encName, resolvedUri, null);
                 }
@@ -460,7 +556,9 @@ public class VaultManager {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                     return new LockOutcome(LockOutcome.Status.LOCKED_PENDING_DELETE, item, encName, resolvedUri, null);
                 }
-            } catch (Exception ignored) {}
+            } catch (Exception e) {
+                android.util.Log.w(TAG, "MediaStore delete failed during vault lock", e);
+            }
         }
 
         deleteVaultByFileName(encName);
@@ -794,8 +892,16 @@ public class VaultManager {
                     return new VaultCipherDataSource.ChunkedGcmReader(src, getOrCreateGcmKey());
                 }
             }
-        } catch (Exception ignored) {}
+        } catch (Exception e) {
+            lastStreamError = e.getClass().getSimpleName() + ": " + (e.getMessage() != null ? e.getMessage() : "unknown");
+            android.util.Log.w(TAG, "openStreamReader failed for " + vaultFileName, e);
+        }
         return null;
+    }
+
+    @Nullable
+    public String getLastStreamError() {
+        return lastStreamError;
     }
 
     public android.media.MediaDataSource openMediaDataSource(VideoItem item) {
@@ -829,8 +935,6 @@ public class VaultManager {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             StorageManager sm = (StorageManager) context.getSystemService(Context.STORAGE_SERVICE);
             if (sm != null) {
-                HandlerThread ht = new HandlerThread("zynk-vault-pfd");
-                ht.start();
                 try {
                     return sm.openProxyFileDescriptor(
                             ParcelFileDescriptor.MODE_READ_ONLY,
@@ -862,12 +966,11 @@ public class VaultManager {
                                 @Override
                                 public void onRelease() {
                                     try { reader.close(); } catch (Exception ignored) {}
-                                    ht.quitSafely();
                                 }
                             },
-                            new Handler(ht.getLooper()));
-                } catch (Exception ignored) {
-                    ht.quitSafely();
+                            getSharedPfdHandler());
+                } catch (Exception e) {
+                    android.util.Log.w(TAG, "openProxyFileDescriptor failed, falling back to pipe", e);
                 }
             }
         }
@@ -935,16 +1038,6 @@ public class VaultManager {
         } catch (Exception e) {
             return null;
         }
-    }
-
-    private boolean restoreHeaderInPlace(File pub, File hdr) {
-        byte[] plain = decryptHeaderBytes(hdr);
-        if (plain == null) return false;
-        try (RandomAccessFile raf = new RandomAccessFile(pub, "rw")) {
-            raf.seek(0);
-            raf.write(plain, 0, plain.length);
-            return true;
-        } catch (Exception e) { return false; }
     }
 
     private final Object metaLock = new Object();
@@ -1042,11 +1135,14 @@ public class VaultManager {
             } else if (Arrays.equals(hdr, MAGIC_V3)) {
                 DataInputStream dis = new DataInputStream(fis);
                 SecretKey key = getOrCreateGcmKey();
-                while (dis.available() > 0) {
-                    int ivLen = dis.readUnsignedByte();
+                while (true) {
+                    int ivLen = dis.read();
+                    if (ivLen < 0) break;
+                    if (ivLen == 0 || ivLen > 32) return false;
                     byte[] iv = new byte[ivLen];
                     dis.readFully(iv);
                     int encLen = dis.readInt();
+                    if (encLen <= 0 || encLen > 32 * 1024 * 1024) return false;
                     byte[] enc = new byte[encLen];
                     dis.readFully(enc);
                     Cipher c = Cipher.getInstance("AES/GCM/NoPadding");
@@ -1142,8 +1238,8 @@ public class VaultManager {
                 tmpDst.delete();
                 return new RestoreResult(false, false, null);
             }
-            pub.delete();
-            hdr.delete();
+            if (!pub.delete()) android.util.Log.w(TAG, "Failed to delete legacy public vault file: " + pub.getName());
+            if (!hdr.delete()) android.util.Log.w(TAG, "Failed to delete legacy vault header: " + hdr.getName());
             removeMeta(item.vaultFileName);
             scanFileSync(dst.getAbsolutePath());
             return new RestoreResult(true, false, RESTORE_FOLDER_NAME);
@@ -1153,7 +1249,7 @@ public class VaultManager {
         File dst = resolveRestoreDestination(item);
         if (dst.getParentFile() != null) dst.getParentFile().mkdirs();
         if (decryptContainerToFile(src, dst)) {
-            src.delete();
+            if (!src.delete()) android.util.Log.w(TAG, "Failed to delete restored vault container: " + src.getName());
             removeMeta(item.vaultFileName);
             scanFileSync(dst.getAbsolutePath());
             return new RestoreResult(true, false, RESTORE_FOLDER_NAME);
@@ -1163,7 +1259,7 @@ public class VaultManager {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             RestoreResult msRes = restoreViaMediaStore(src, item);
             if (msRes.success) {
-                src.delete();
+                if (!src.delete()) android.util.Log.w(TAG, "Failed to delete restored vault container after MediaStore restore: " + src.getName());
                 removeMeta(item.vaultFileName);
                 return msRes;
             }
@@ -1267,6 +1363,10 @@ public class VaultManager {
     }
 
     private void saveMeta(VideoItem item, String encName) {
+        saveMeta(item, encName, false);
+    }
+
+    private void saveMeta(VideoItem item, String encName, boolean pendingDelete) {
         synchronized (metaLock) {
             try {
                 JSONArray arr = new JSONArray(prefs.getString("vault_meta", "[]"));
@@ -1282,9 +1382,42 @@ public class VaultManager {
                 o.put("audioOnly", item.isAudioOnly);
                 o.put("mimeType", item.mimeType);
                 o.put("vaultFile", encName);
+                if (pendingDelete) o.put("pendingDelete", true);
                 arr.put(o);
                 prefs.edit().putString("vault_meta", arr.toString()).commit();
-            } catch (Exception ignored) {}
+            } catch (Exception e) {
+                android.util.Log.w(TAG, "saveMeta failed", e);
+            }
+        }
+    }
+
+    public void markMetaConfirmed(@Nullable String encName) {
+        if (encName == null || encName.isEmpty()) return;
+        HashSet<String> set = new HashSet<>(1);
+        set.add(encName);
+        markMetaConfirmedBatch(set);
+    }
+
+    public void markMetaConfirmedBatch(@Nullable Collection<String> encNames) {
+        if (encNames == null || encNames.isEmpty()) return;
+        HashSet<String> targets = new HashSet<>(encNames);
+        synchronized (metaLock) {
+            try {
+                JSONArray arr = new JSONArray(prefs.getString("vault_meta", "[]"));
+                boolean changed = false;
+                for (int i = 0; i < arr.length(); i++) {
+                    JSONObject obj = arr.getJSONObject(i);
+                    if (targets.contains(obj.optString("vaultFile")) && obj.optBoolean("pendingDelete", false)) {
+                        obj.remove("pendingDelete");
+                        changed = true;
+                    }
+                }
+                if (changed) {
+                    prefs.edit().putString("vault_meta", arr.toString()).commit();
+                }
+            } catch (Exception e) {
+                android.util.Log.w(TAG, "markMetaConfirmedBatch failed", e);
+            }
         }
     }
 
@@ -1313,7 +1446,9 @@ public class VaultManager {
                     }
                 }
                 prefs.edit().putString("vault_meta", next.toString()).commit();
-            } catch (Exception ignored) {}
+            } catch (Exception e) {
+                android.util.Log.w(TAG, "removeMetaBatch failed", e);
+            }
         }
     }
 
@@ -1324,6 +1459,7 @@ public class VaultManager {
                 JSONArray arr = new JSONArray(prefs.getString("vault_meta", "[]"));
                 for (int i = 0; i < arr.length(); i++) {
                     JSONObject o = arr.getJSONObject(i);
+                    if (o.optBoolean("pendingDelete", false)) continue;
                     VideoItem v = new VideoItem();
                     v.title = o.optString("title");
                     v.path = o.optString("origPath");
@@ -1340,7 +1476,9 @@ public class VaultManager {
                     v.isVaultItem = true;
                     if (new File(getVaultDir(), v.vaultFileName).isFile() || new File(getPublicVaultDir(), v.vaultFileName).isFile()) list.add(v);
                 }
-            } catch (Exception ignored) {}
+            } catch (Exception e) {
+                android.util.Log.w(TAG, "getVaultVideos failed", e);
+            }
         }
         return list;
     }

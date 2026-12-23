@@ -211,6 +211,9 @@ public class PrefsManager {
     // 0 = Low Latency (50 ms), 1 = Ultra-Low (30 ms), 2 = Balanced (150 ms)
     public int getAudioBufferMode() { return p.getInt("audio_buffer_mode", 2); }
     public void setAudioBufferMode(int m) { p.edit().putInt("audio_buffer_mode", Math.max(0, Math.min(2, m))).apply(); }
+    // 0 = Auto (RAM-aware), 1 = Compact (16 MB), 2 = Balanced / Neo-x (40 MB), 3 = Large (64 MB)
+    public int getCacheProfileMode() { return Math.max(0, Math.min(3, p.getInt("cache_profile_mode", MpvPlaybackConfig.CACHE_PROFILE_AUTO))); }
+    public void setCacheProfileMode(int m) { p.edit().putInt("cache_profile_mode", Math.max(0, Math.min(3, m))).apply(); }
     public boolean isHdrToneMappingEnabled() { return p.getBoolean("hdr_tone_mapping", false); }
     public void setHdrToneMappingEnabled(boolean v) { p.edit().putBoolean("hdr_tone_mapping", v).apply(); }
     public boolean isStartupFadeEnabled() { return p.getBoolean("startup_fade_in_v2", false); }
@@ -407,6 +410,10 @@ public class PrefsManager {
     public boolean isVaultBiometricEnabled() { return p.getBoolean("vault_bio_enabled", false); }
     public void setVaultBiometricEnabled(boolean v) { p.edit().putBoolean("vault_bio_enabled", v).apply(); }
     public boolean isKidLockDefault() { return p.getBoolean("kid_lock_def", false); }
+    public int getNightModeIntensity() { return Math.max(10, Math.min(85, p.getInt("night_mode_intensity", 40))); }
+    public void setNightModeIntensity(int pct) {
+        p.edit().putInt("night_mode_intensity", Math.max(10, Math.min(85, pct))).apply();
+    }
     public int getSleepTimerAction() { return p.getInt("sleep_action", 0); } // 0 Pause, 1 Pause & Close
     public void setSleepTimerAction(int a) { p.edit().putInt("sleep_action", a).apply(); }
     public int getShortClipMaxSec() { return p.getInt("short_clip_sec", 60); }
@@ -1007,7 +1014,7 @@ public class PrefsManager {
                 "sub_color", "sub_bg_opacity", "sub_outline", "sub_shadow", "sub_bold",
                 "sub_enc", "sub_margin", "sub_hud_lift_gap", "sub_pos_x_norm", "sub_pos_y_norm",
                 "decoder_mode", "auto_hw_sw_fallback", "audio_output_mode", "audio_buffer_mode",
-                "hdr_tone_mapping", "startup_fade_in_v2",
+                "cache_profile_mode", "hdr_tone_mapping", "startup_fade_in_v2",
                 "startup_fade_ms", "max_vol_limit_v3", "default_vol_boost_v2", "pref_audio_lang",
                 "pause_on_noisy", "audio_focus", "mono_audio", "sleep_action", "swipe_span_sec",
                 "autohide_ms", "vol_side", "bright_side", "v_sens", "pinch_sens",
@@ -1017,7 +1024,8 @@ public class PrefsManager {
                 "sw_audio_decoder", "quick_tools_cfg_v3", "player_ui_scale_v1",
                 "vf_bright", "vf_contrast", "vf_sat", "vf_hue", "vf_gamma", "vf_deinterlace",
                 "eq_preset_idx", "eq_preamp", "eq_custom_bands", "eq_saved_presets",
-                "grid_view", "grid_cols", "remember_brightness", "saved_player_brightness"
+                "grid_view", "grid_cols", "remember_brightness", "saved_player_brightness",
+                "night_mode_intensity"
         };
         for (String key : settingsKeys) {
             ed.remove(key);

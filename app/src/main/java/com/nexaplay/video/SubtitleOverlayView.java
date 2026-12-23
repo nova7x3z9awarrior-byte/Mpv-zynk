@@ -18,6 +18,7 @@ import android.view.ViewConfiguration;
 import androidx.annotation.Nullable;
 import androidx.appcompat.widget.AppCompatTextView;
 import androidx.core.content.res.ResourcesCompat;
+import androidx.core.text.HtmlCompat;
 
 public class SubtitleOverlayView extends AppCompatTextView {
 
@@ -30,6 +31,7 @@ public class SubtitleOverlayView extends AppCompatTextView {
     private PrefsManager prefs;
     private Listener listener;
     private String currentRawText = "";
+    private String currentStyledHtml = "";
     private boolean hudVisible = false;
     private int hudSeekBarTopPx = -1;
     private boolean inPipMode = false;
@@ -250,11 +252,17 @@ public class SubtitleOverlayView extends AppCompatTextView {
     }
 
     public void setSubtitleText(@Nullable String text) {
+        setSubtitleContent(text, null);
+    }
+
+    public void setSubtitleContent(@Nullable String text, @Nullable String styledHtml) {
         String next = text == null ? "" : text.trim();
-        if (TextUtils.equals(next, currentRawText)) {
+        String nextHtml = styledHtml == null ? "" : styledHtml.trim();
+        if (TextUtils.equals(next, currentRawText) && TextUtils.equals(nextHtml, currentStyledHtml)) {
             return;
         }
         currentRawText = next;
+        currentStyledHtml = nextHtml;
         if (next.isEmpty()) {
             removeCallbacks(applyPosRun);
             animate().cancel();
@@ -262,7 +270,11 @@ public class SubtitleOverlayView extends AppCompatTextView {
             setText("");
             setVisibility(GONE);
         } else {
-            setText(next);
+            if (!nextHtml.isEmpty()) {
+                setText(HtmlCompat.fromHtml(nextHtml, HtmlCompat.FROM_HTML_MODE_COMPACT));
+            } else {
+                setText(next);
+            }
             setVisibility(VISIBLE);
             removeCallbacks(applyPosRun);
             post(() -> {

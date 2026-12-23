@@ -53,7 +53,10 @@ final class UiHelper {
     }
 
     static AlertDialog showDialog(AlertDialog.Builder b) {
-        AlertDialog dlg = b.create();
+        return showDialog(b.create());
+    }
+
+    static AlertDialog showDialog(AlertDialog dlg) {
         dlg.show();
         Window w = dlg.getWindow();
         if (w != null) {

@@ -436,6 +436,7 @@ final class FileManagerHelper {
         final ArrayList<Uri> pendingDeleteUris = new ArrayList<>();
         final ArrayList<String> pendingDeletePaths = new ArrayList<>();
         final ArrayList<File> pendingDeleteDirs = new ArrayList<>();
+        final ArrayList<String[]> pendingMigrations = new ArrayList<>();
         boolean needsAllFilesAccess;
         @Nullable String lastError;
     }
@@ -554,9 +555,10 @@ final class FileManagerHelper {
             return false;
         }
         String oldPrefix = srcDir.getAbsolutePath();
+        String oldPrefixWithSep = oldPrefix.endsWith(File.separator) ? oldPrefix : (oldPrefix + File.separator);
         String newPrefix = destDir.getAbsolutePath();
         for (VideoItem vi : folder.videos) {
-            if (vi.path != null && vi.path.startsWith(oldPrefix)) {
+            if (vi.path != null && (vi.path.equals(oldPrefix) || vi.path.startsWith(oldPrefixWithSep))) {
                 String newPath = newPrefix + vi.path.substring(oldPrefix.length());
                 if (prefs != null) migrateVideoPrefsPath(prefs, vi.path, newPath);
                 scanPaths.add(newPath);
@@ -573,7 +575,12 @@ final class FileManagerHelper {
         if (finalName.isEmpty()) return false;
         if (item.path.startsWith("content://")) {
             try {
-                return DocumentsContract.renameDocument(ctx.getContentResolver(), Uri.parse(item.path), finalName) != null;
+                Uri newUri = DocumentsContract.renameDocument(ctx.getContentResolver(), Uri.parse(item.path), finalName);
+                if (newUri != null) {
+                    if (prefs != null) migrateVideoPrefsPath(prefs, item.path, newUri.toString());
+                    return true;
+                }
+                return false;
             } catch (Exception e) {
                 return false;
             }
@@ -639,6 +646,7 @@ final class FileManagerHelper {
     static ArrayList<Uri> resolveMediaStoreUris(Context ctx, @Nullable List<VideoItem> items) {
         ArrayList<Uri> uris = new ArrayList<>();
         if (ctx == null || items == null || items.isEmpty()) return uris;
+        ArrayList<String> pathLookups = new ArrayList<>();
         for (VideoItem item : items) {
             if (item == null) continue;
             if (item.id != null && !item.id.trim().isEmpty()) {
@@ -649,18 +657,31 @@ final class FileManagerHelper {
                 } catch (Exception ignored) {}
             }
             if (item.path != null && !item.path.startsWith("content://")) {
-                try (Cursor c = ctx.getContentResolver().query(
-                        MediaStore.Video.Media.EXTERNAL_CONTENT_URI,
-                        new String[]{MediaStore.Video.Media._ID},
-                        MediaStore.Video.Media.DATA + "=?",
-                        new String[]{item.path},
-                        null)) {
-                    if (c != null && c.moveToFirst()) {
+                pathLookups.add(item.path);
+            }
+        }
+        for (int start = 0; start < pathLookups.size(); start += 50) {
+            int end = Math.min(pathLookups.size(), start + 50);
+            List<String> chunk = pathLookups.subList(start, end);
+            StringBuilder sel = new StringBuilder(MediaStore.Video.Media.DATA + " IN (");
+            for (int i = 0; i < chunk.size(); i++) {
+                if (i > 0) sel.append(',');
+                sel.append('?');
+            }
+            sel.append(')');
+            try (Cursor c = ctx.getContentResolver().query(
+                    MediaStore.Video.Media.EXTERNAL_CONTENT_URI,
+                    new String[]{MediaStore.Video.Media._ID},
+                    sel.toString(),
+                    chunk.toArray(new String[0]),
+                    null)) {
+                if (c != null) {
+                    while (c.moveToNext()) {
                         long msId = c.getLong(0);
                         uris.add(Uri.withAppendedPath(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, String.valueOf(msId)));
                     }
-                } catch (Exception ignored) {}
-            }
+                }
+            } catch (Exception ignored) {}
         }
         return uris;
     }
@@ -867,7 +888,7 @@ final class FileManagerHelper {
                                 result.pendingDeleteUris.add(srcMsUri);
                                 result.pendingDeletePaths.add(src.getAbsolutePath());
                                 moveCompanionSubtitles(src, dst, scanPaths);
-                                if (prefs != null) migrateVideoPrefsPath(prefs, src.getAbsolutePath(), dst.getAbsolutePath());
+                                result.pendingMigrations.add(new String[]{src.getAbsolutePath(), dst.getAbsolutePath()});
                                 scanPaths.add(dst.getAbsolutePath());
                                 return true;
                             }
@@ -891,9 +912,11 @@ final class FileManagerHelper {
                 if (copyViaMediaStore(ctx, null, src, src.getName(), relPath, writtenPath, result)) {
                     if (writtenPath[0] != null) {
                         scanPaths.add(writtenPath[0]);
-                        if (prefs != null) migrateVideoPrefsPath(prefs, src.getAbsolutePath(), writtenPath[0]);
                     }
                     if (src.delete()) {
+                        if (writtenPath[0] != null && prefs != null) {
+                            migrateVideoPrefsPath(prefs, src.getAbsolutePath(), writtenPath[0]);
+                        }
                         scanPaths.add(src.getAbsolutePath());
                         return true;
                     }
@@ -901,6 +924,9 @@ final class FileManagerHelper {
                     if (srcMsUri != null) {
                         result.pendingDeleteUris.add(srcMsUri);
                         result.pendingDeletePaths.add(src.getAbsolutePath());
+                        if (writtenPath[0] != null) {
+                            result.pendingMigrations.add(new String[]{src.getAbsolutePath(), writtenPath[0]});
+                        }
                         return true;
                     }
                     recordError(result, "Copied to destination, but could not remove original file", true);
@@ -933,11 +959,34 @@ final class FileManagerHelper {
         }
     }
 
+    private static final int MAX_RECURSION_DEPTH = 16;
+
+    private static String canonicalOrAbs(File f) {
+        try {
+            return f.getCanonicalPath();
+        } catch (Exception ignored) {
+            return f.getAbsolutePath();
+        }
+    }
+
     private static boolean copyDirectoryRecursive(
             @Nullable Context ctx,
             File srcDir,
             File dstDir,
             BatchOpResult result) {
+        return copyDirectoryRecursive(ctx, srcDir, dstDir, result, 0, new HashSet<>());
+    }
+
+    private static boolean copyDirectoryRecursive(
+            @Nullable Context ctx,
+            File srcDir,
+            File dstDir,
+            BatchOpResult result,
+            int depth,
+            HashSet<String> visitedCanon) {
+        if (depth > MAX_RECURSION_DEPTH || !visitedCanon.add(canonicalOrAbs(srcDir))) {
+            return false;
+        }
         String relPath = (ctx != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q)
                 ? resolveMediaStoreRelativePath(dstDir, null)
                 : null;
@@ -953,7 +1002,7 @@ final class FileManagerHelper {
             if (child == null) continue;
             File target = new File(dstDir, child.getName());
             if (child.isDirectory()) {
-                ok &= copyDirectoryRecursive(ctx, child, target, result);
+                ok &= copyDirectoryRecursive(ctx, child, target, result, depth + 1, visitedCanon);
             } else {
                 if (dirReady && copySingleFile(child, target, result)) {
                     result.scanPaths.add(target.getAbsolutePath());
@@ -978,15 +1027,30 @@ final class FileManagerHelper {
             File dstDir,
             @Nullable PrefsManager prefs,
             BatchOpResult result) {
+        return moveDirectoryRecursive(ctx, srcDir, dstDir, prefs, result, 0, new HashSet<>());
+    }
+
+    private static boolean moveDirectoryRecursive(
+            @Nullable Context ctx,
+            File srcDir,
+            File dstDir,
+            @Nullable PrefsManager prefs,
+            BatchOpResult result,
+            int depth,
+            HashSet<String> visitedCanon) {
+        if (depth > MAX_RECURSION_DEPTH || !visitedCanon.add(canonicalOrAbs(srcDir))) {
+            return false;
+        }
         List<String> scanPaths = result.scanPaths;
         ArrayList<String> oldPaths = new ArrayList<>();
         collectFilePathsRecursive(srcDir, oldPaths);
         if (srcDir.renameTo(dstDir)) {
             scanPaths.addAll(oldPaths);
             String oldPrefix = srcDir.getAbsolutePath();
+            String oldPrefixWithSep = oldPrefix.endsWith(File.separator) ? oldPrefix : (oldPrefix + File.separator);
             String newPrefix = dstDir.getAbsolutePath();
             for (String op : oldPaths) {
-                if (op.startsWith(oldPrefix)) {
+                if (op.equals(oldPrefix) || op.startsWith(oldPrefixWithSep)) {
                     String np = newPrefix + op.substring(oldPrefix.length());
                     scanPaths.add(np);
                     if (prefs != null) migrateVideoPrefsPath(prefs, op, np);
@@ -1011,7 +1075,7 @@ final class FileManagerHelper {
                 File target = new File(dstDir, child.getName());
                 if (child.isDirectory()) {
                     int before = result.pendingDeleteUris.size();
-                    boolean childOk = moveDirectoryRecursive(ctx, child, target, prefs, result);
+                    boolean childOk = moveDirectoryRecursive(ctx, child, target, prefs, result, depth + 1, visitedCanon);
                     allOk &= childOk;
                     if (result.pendingDeleteUris.size() > before) {
                         hasPendingDelete = true;
@@ -1028,7 +1092,7 @@ final class FileManagerHelper {
                                 result.pendingDeleteUris.add(msUri);
                                 result.pendingDeletePaths.add(child.getAbsolutePath());
                                 scanPaths.add(target.getAbsolutePath());
-                                if (prefs != null) migrateVideoPrefsPath(prefs, child.getAbsolutePath(), target.getAbsolutePath());
+                                result.pendingMigrations.add(new String[]{child.getAbsolutePath(), target.getAbsolutePath()});
                                 hasPendingDelete = true;
                                 continue;
                             } else {
@@ -1047,15 +1111,20 @@ final class FileManagerHelper {
                         if (copyViaMediaStore(ctx, null, child, child.getName(), relPath, writtenPath, result)) {
                             if (writtenPath[0] != null) {
                                 scanPaths.add(writtenPath[0]);
-                                if (prefs != null) migrateVideoPrefsPath(prefs, child.getAbsolutePath(), writtenPath[0]);
                             }
                             if (child.delete()) {
+                                if (writtenPath[0] != null && prefs != null) {
+                                    migrateVideoPrefsPath(prefs, child.getAbsolutePath(), writtenPath[0]);
+                                }
                                 scanPaths.add(child.getAbsolutePath());
                             } else {
                                 Uri msUri = resolveMediaStoreUriForFile(ctx, child);
                                 if (msUri != null) {
                                     result.pendingDeleteUris.add(msUri);
                                     result.pendingDeletePaths.add(child.getAbsolutePath());
+                                    if (writtenPath[0] != null) {
+                                        result.pendingMigrations.add(new String[]{child.getAbsolutePath(), writtenPath[0]});
+                                    }
                                     hasPendingDelete = true;
                                 } else {
                                     recordError(result, "Copied to destination, but could not remove original file", true);
@@ -1116,16 +1185,42 @@ final class FileManagerHelper {
         return dot > 0 ? name.substring(0, dot) : name;
     }
 
+    private static ArrayList<File> findCompanionSubtitleFiles(File dir, String videoStem) {
+        ArrayList<File> out = new ArrayList<>();
+        if (dir == null || !dir.isDirectory() || videoStem == null || videoStem.isEmpty()) return out;
+        String stemLow = videoStem.toLowerCase(Locale.US);
+        String dotPrefix = stemLow + ".";
+        String underPrefix = stemLow + "_";
+        String dashPrefix = stemLow + "-";
+        File[] children = dir.listFiles();
+        if (children == null) return out;
+        for (File f : children) {
+            if (f == null || !f.isFile()) continue;
+            String name = f.getName();
+            String low = name.toLowerCase(Locale.US);
+            for (String ext : SUB_EXTS) {
+                if (!low.endsWith(ext) || low.length() <= ext.length()) continue;
+                String subStem = low.substring(0, low.length() - ext.length());
+                if (subStem.equals(stemLow)
+                        || subStem.startsWith(dotPrefix)
+                        || subStem.startsWith(underPrefix)
+                        || subStem.startsWith(dashPrefix)) {
+                    out.add(f);
+                    break;
+                }
+            }
+        }
+        return out;
+    }
+
     private static void renameCompanionSubtitles(File oldVideo, File newVideo) {
         File dir = oldVideo.getParentFile();
         if (dir == null) return;
         String oldStem = fileStem(oldVideo.getName());
         String newStem = fileStem(newVideo.getName());
-        for (String ext : SUB_EXTS) {
-            File oldSub = new File(dir, oldStem + ext);
-            if (oldSub.isFile()) {
-                oldSub.renameTo(new File(dir, newStem + ext));
-            }
+        for (File oldSub : findCompanionSubtitleFiles(dir, oldStem)) {
+            String suffix = oldSub.getName().substring(oldStem.length());
+            oldSub.renameTo(new File(dir, newStem + suffix));
         }
     }
 
@@ -1135,12 +1230,10 @@ final class FileManagerHelper {
         if (srcDir == null || dstDir == null) return;
         String srcStem = fileStem(srcVideo.getName());
         String dstStem = fileStem(dstVideo.getName());
-        for (String ext : SUB_EXTS) {
-            File srcSub = new File(srcDir, srcStem + ext);
-            if (srcSub.isFile()) {
-                File dstSub = new File(dstDir, dstStem + ext);
-                if (copySingleFile(srcSub, dstSub)) scanPaths.add(dstSub.getAbsolutePath());
-            }
+        for (File srcSub : findCompanionSubtitleFiles(srcDir, srcStem)) {
+            String suffix = srcSub.getName().substring(srcStem.length());
+            File dstSub = new File(dstDir, dstStem + suffix);
+            if (copySingleFile(srcSub, dstSub)) scanPaths.add(dstSub.getAbsolutePath());
         }
     }
 
@@ -1150,14 +1243,12 @@ final class FileManagerHelper {
         if (srcDir == null || dstDir == null) return;
         String srcStem = fileStem(srcVideo.getName());
         String dstStem = fileStem(dstVideo.getName());
-        for (String ext : SUB_EXTS) {
-            File srcSub = new File(srcDir, srcStem + ext);
-            if (srcSub.isFile()) {
-                File dstSub = new File(dstDir, dstStem + ext);
-                if (srcSub.renameTo(dstSub) || (copySingleFile(srcSub, dstSub) && srcSub.delete())) {
-                    scanPaths.add(srcSub.getAbsolutePath());
-                    scanPaths.add(dstSub.getAbsolutePath());
-                }
+        for (File srcSub : findCompanionSubtitleFiles(srcDir, srcStem)) {
+            String suffix = srcSub.getName().substring(srcStem.length());
+            File dstSub = new File(dstDir, dstStem + suffix);
+            if (srcSub.renameTo(dstSub) || (copySingleFile(srcSub, dstSub) && srcSub.delete())) {
+                scanPaths.add(srcSub.getAbsolutePath());
+                scanPaths.add(dstSub.getAbsolutePath());
             }
         }
     }
@@ -1168,9 +1259,8 @@ final class FileManagerHelper {
         if (dir == null || !dir.isDirectory()) return;
         String stem = fileStem(videoFile.getName());
         if (stem.isEmpty()) return;
-        for (String ext : SUB_EXTS) {
-            File sub = new File(dir, stem + ext);
-            if (sub.isFile() && sub.delete() && scanPaths != null) {
+        for (File sub : findCompanionSubtitleFiles(dir, stem)) {
+            if (sub.delete() && scanPaths != null) {
                 scanPaths.add(sub.getAbsolutePath());
             }
         }

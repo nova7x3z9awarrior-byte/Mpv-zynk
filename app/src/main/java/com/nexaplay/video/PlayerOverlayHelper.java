@@ -67,6 +67,10 @@ final class PlayerOverlayHelper {
         void onToggleRepeatMode();
         void onShuffleQueueClicked();
         void onQueueItemSelected(int index);
+        void onQueueMoved(int from, int to);
+        void onQueueItemRemoved(int index, boolean wasActive);
+        void onClearQueueClicked();
+        void onSaveQueueAsPlaylistClicked();
         void onOpenAbRepeat();
         void onOpenBookmarks();
         void onOpenSubtitleAppearance();
@@ -115,7 +119,7 @@ final class PlayerOverlayHelper {
         activeSheetRef = new WeakReference<>(null);
     }
 
-    private static BottomSheetDialog createDarkSheet(PlayerActivity act, Host host, boolean padHorizontal) {
+    private static BottomSheetDialog createDarkSheet(PlayerActivity act, Host host) {
         dismissAllOverlays(act, host);
         final int token = host.beginModal();
         host.onOverlayDrawerOpened();
@@ -162,7 +166,7 @@ final class PlayerOverlayHelper {
 
     static void showAudioSheet(PlayerActivity act, Host host) {
         if (!host.hasActivePlayer()) return;
-        BottomSheetDialog bs = createDarkSheet(act, host, true);
+        BottomSheetDialog bs = createDarkSheet(act, host);
         LinearLayout root = createSheetCardRoot(act);
 
         TextView tvTitle = createSheetTitle(act, "Audio");
@@ -174,14 +178,6 @@ final class PlayerOverlayHelper {
         scroll.setMaxHeightFraction(0.38f);
         LinearLayout listCol = new LinearLayout(act);
         listCol.setOrientation(LinearLayout.VERTICAL);
-
-        List<PlayerDialogsHelper.TrackEntry> tracks = host.getTrackEntries(true);
-        boolean anySelected = false;
-        if (tracks != null) {
-            for (PlayerDialogsHelper.TrackEntry td : tracks) {
-                if (td.selected) anySelected = true;
-            }
-        }
 
         final int accent = accent(host);
         final Runnable[] rebuild = new Runnable[1];
@@ -267,7 +263,7 @@ final class PlayerOverlayHelper {
 
     static void showSubtitleSheet(PlayerActivity act, Host host) {
         if (!host.hasActivePlayer()) return;
-        BottomSheetDialog bs = createDarkSheet(act, host, true);
+        BottomSheetDialog bs = createDarkSheet(act, host);
         LinearLayout root = createSheetCardRoot(act);
 
         TextView tvTitle = createSheetTitle(act, "Subtitle");
@@ -404,7 +400,7 @@ final class PlayerOverlayHelper {
     // --- 3. PLAYBACK SPEED SHEET ---
 
     static void showSpeedSheet(PlayerActivity act, Host host) {
-        BottomSheetDialog bs = createDarkSheet(act, host, true);
+        BottomSheetDialog bs = createDarkSheet(act, host);
         LinearLayout root = createSheetCardRoot(act);
 
         TextView tvTitle = createSheetTitle(act, "Playback Speed");
@@ -487,7 +483,7 @@ final class PlayerOverlayHelper {
             host.showHud("Queue is empty");
             return;
         }
-        BottomSheetDialog bs = createDarkSheet(act, host, true);
+        BottomSheetDialog bs = createDarkSheet(act, host);
         LinearLayout root = createSheetCardRoot(act);
 
         LinearLayout headerRow = new LinearLayout(act);
@@ -514,8 +510,38 @@ final class PlayerOverlayHelper {
         btnShuffle.setPadding(btnPad, btnPad, btnPad, btnPad);
         btnShuffle.setBackgroundResource(R.drawable.bg_player_btn_press);
         LinearLayout.LayoutParams shLp = new LinearLayout.LayoutParams(btnSz, btnSz);
-        shLp.setMarginStart(UiHelper.dp(act, 4));
+        shLp.setMarginStart(UiHelper.dp(act, 2));
         headerRow.addView(btnShuffle, shLp);
+
+        boolean hasSaveable = false;
+        if (PlaylistHolder.currentList != null) {
+            for (VideoItem it : PlaylistHolder.currentList) {
+                if (it != null && !it.isVaultItem && it.path != null) {
+                    hasSaveable = true;
+                    break;
+                }
+            }
+        }
+        ImageView btnSaveQueue = new ImageView(act);
+        btnSaveQueue.setImageResource(R.drawable.ic_playlist);
+        btnSaveQueue.setImageTintList(ColorStateList.valueOf(Color.WHITE));
+        btnSaveQueue.setContentDescription("Save queue as playlist");
+        btnSaveQueue.setPadding(btnPad, btnPad, btnPad, btnPad);
+        btnSaveQueue.setBackgroundResource(R.drawable.bg_player_btn_press);
+        btnSaveQueue.setVisibility(hasSaveable ? View.VISIBLE : View.GONE);
+        LinearLayout.LayoutParams svLp = new LinearLayout.LayoutParams(btnSz, btnSz);
+        svLp.setMarginStart(UiHelper.dp(act, 2));
+        headerRow.addView(btnSaveQueue, svLp);
+
+        ImageView btnClearQueue = new ImageView(act);
+        btnClearQueue.setImageResource(R.drawable.ic_delete);
+        btnClearQueue.setImageTintList(ColorStateList.valueOf(0xFFF04444));
+        btnClearQueue.setContentDescription("Clear queue");
+        btnClearQueue.setPadding(btnPad, btnPad, btnPad, btnPad);
+        btnClearQueue.setBackgroundResource(R.drawable.bg_player_btn_press);
+        LinearLayout.LayoutParams clLp = new LinearLayout.LayoutParams(btnSz, btnSz);
+        clLp.setMarginStart(UiHelper.dp(act, 2));
+        headerRow.addView(btnClearQueue, clLp);
 
         root.addView(headerRow, hlp);
 
@@ -565,8 +591,8 @@ final class PlayerOverlayHelper {
         rv.setItemAnimator(null);
 
         final float thumbRadius = UiHelper.dp(act, 10);
-        final int thumbW = UiHelper.dp(act, 104);
-        final int thumbH = UiHelper.dp(act, 58);
+        final int thumbW = UiHelper.dp(act, 84);
+        final int thumbH = UiHelper.dp(act, 48);
         final int accent = accent(host);
 
         final ArrayList<QueueEntry> entries = new ArrayList<>();
@@ -595,15 +621,22 @@ final class PlayerOverlayHelper {
             final TextView tvName;
             final TextView tvDur;
             final GradientDrawable border;
+            final ImageView btnUp;
+            final ImageView btnDown;
+            final ImageView btnRemove;
 
             QueueVH(LinearLayout row, FrameLayout thumbBox, ImageView ivThumb,
-                    TextView tvName, TextView tvDur, GradientDrawable border) {
+                    TextView tvName, TextView tvDur, GradientDrawable border,
+                    ImageView btnUp, ImageView btnDown, ImageView btnRemove) {
                 super(row);
                 this.thumbBox = thumbBox;
                 this.ivThumb = ivThumb;
                 this.tvName = tvName;
                 this.tvDur = tvDur;
                 this.border = border;
+                this.btnUp = btnUp;
+                this.btnDown = btnDown;
+                this.btnRemove = btnRemove;
             }
         }
 
@@ -635,7 +668,7 @@ final class PlayerOverlayHelper {
                 thumbBox.addView(iv, new FrameLayout.LayoutParams(-1, -1));
 
                 LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(thumbW, thumbH);
-                tlp.setMarginEnd(UiHelper.dp(act, 14));
+                tlp.setMarginEnd(UiHelper.dp(act, 10));
                 row.addView(thumbBox, tlp);
 
                 LinearLayout textCol = new LinearLayout(act);
@@ -656,7 +689,36 @@ final class PlayerOverlayHelper {
                 textCol.addView(tvDur);
 
                 row.addView(textCol, new LinearLayout.LayoutParams(0, -2, 1f));
-                return new QueueVH(row, thumbBox, iv, tvName, tvDur, border);
+
+                int qBtnSz = UiHelper.dp(act, 48);
+                int qBtnPad = UiHelper.dp(act, 15);
+
+                ImageView btnUp = new ImageView(act);
+                btnUp.setImageResource(R.drawable.ic_chevron_down_html);
+                btnUp.setRotation(180f);
+                btnUp.setImageTintList(ColorStateList.valueOf(0xCCFFFFFF));
+                btnUp.setPadding(qBtnPad, qBtnPad, qBtnPad, qBtnPad);
+                btnUp.setBackgroundResource(R.drawable.bg_player_btn_press);
+                btnUp.setContentDescription("Move up");
+                row.addView(btnUp, new LinearLayout.LayoutParams(qBtnSz, qBtnSz));
+
+                ImageView btnDown = new ImageView(act);
+                btnDown.setImageResource(R.drawable.ic_chevron_down_html);
+                btnDown.setImageTintList(ColorStateList.valueOf(0xCCFFFFFF));
+                btnDown.setPadding(qBtnPad, qBtnPad, qBtnPad, qBtnPad);
+                btnDown.setBackgroundResource(R.drawable.bg_player_btn_press);
+                btnDown.setContentDescription("Move down");
+                row.addView(btnDown, new LinearLayout.LayoutParams(qBtnSz, qBtnSz));
+
+                ImageView btnRemove = new ImageView(act);
+                btnRemove.setImageResource(R.drawable.ic_close_x);
+                btnRemove.setImageTintList(ColorStateList.valueOf(0xFFF04444));
+                btnRemove.setPadding(qBtnPad, qBtnPad, qBtnPad, qBtnPad);
+                btnRemove.setBackgroundResource(R.drawable.bg_player_btn_press);
+                btnRemove.setContentDescription("Remove from queue");
+                row.addView(btnRemove, new LinearLayout.LayoutParams(qBtnSz, qBtnSz));
+
+                return new QueueVH(row, thumbBox, iv, tvName, tvDur, border, btnUp, btnDown, btnRemove);
             }
 
             @Override
@@ -673,6 +735,45 @@ final class PlayerOverlayHelper {
                 h.tvDur.setText(item.duration > 0 ? host.formatTime(item.duration) : "00:00");
                 h.tvDur.setTextColor(isActive ? accent : NexaTheme.textSecondary(true));
                 VideoAdapter.loadThumbnail(act, item, h.ivThumb);
+
+                boolean canMoveUp = entry.playlistIndex > 0;
+                boolean canMoveDown = PlaylistHolder.currentList != null && entry.playlistIndex + 1 < PlaylistHolder.currentList.size();
+                h.btnUp.setAlpha(canMoveUp ? 0.9f : 0.25f);
+                h.btnUp.setEnabled(canMoveUp);
+                h.btnUp.setOnClickListener(v -> {
+                    int from = entry.playlistIndex;
+                    if (from > 0 && PlaylistHolder.moveItem(from, from - 1)) {
+                        host.onQueueMoved(from, from - 1);
+                        populateEntries.run();
+                        notifyDataSetChanged();
+                    }
+                });
+
+                h.btnDown.setAlpha(canMoveDown ? 0.9f : 0.25f);
+                h.btnDown.setEnabled(canMoveDown);
+                h.btnDown.setOnClickListener(v -> {
+                    int from = entry.playlistIndex;
+                    if (PlaylistHolder.currentList != null && from + 1 < PlaylistHolder.currentList.size()
+                            && PlaylistHolder.moveItem(from, from + 1)) {
+                        host.onQueueMoved(from, from + 1);
+                        populateEntries.run();
+                        notifyDataSetChanged();
+                    }
+                });
+
+                h.btnRemove.setOnClickListener(v -> {
+                    int removeIdx = entry.playlistIndex;
+                    boolean wasActive = (removeIdx == PlaylistHolder.currentIndex);
+                    if (PlaylistHolder.removeItem(removeIdx)) {
+                        if (PlaylistHolder.currentList == null || PlaylistHolder.currentList.isEmpty()) {
+                            bs.dismiss();
+                        } else {
+                            populateEntries.run();
+                            notifyDataSetChanged();
+                        }
+                        host.onQueueItemRemoved(removeIdx, wasActive);
+                    }
+                });
 
                 h.itemView.setOnClickListener(v -> {
                     bs.dismiss();
@@ -721,6 +822,14 @@ final class PlayerOverlayHelper {
             adapter.notifyDataSetChanged();
             scrollToActive.run();
         });
+        btnSaveQueue.setOnClickListener(v -> {
+            bs.dismiss();
+            host.onSaveQueueAsPlaylistClicked();
+        });
+        btnClearQueue.setOnClickListener(v -> {
+            bs.dismiss();
+            host.onClearQueueClicked();
+        });
 
         root.addView(rv, new LinearLayout.LayoutParams(-1, -2));
         bs.setContentView(root);
@@ -732,7 +841,7 @@ final class PlayerOverlayHelper {
     // --- 5. RESUME MODE SHEET ---
 
     static void showResumeModeSheet(PlayerActivity act, Host host) {
-        BottomSheetDialog bs = createDarkSheet(act, host, true);
+        BottomSheetDialog bs = createDarkSheet(act, host);
         LinearLayout root = createSheetCardRoot(act);
         PrefsManager prefs = host.getPrefs();
 
@@ -773,7 +882,7 @@ final class PlayerOverlayHelper {
     // --- 6. PLAYBACK TOOLS SHEET (ALL EXTRA TOOLS + CUSTOM ICONS) ---
 
     static void showPlaybackToolsSheet(PlayerActivity act, Host host) {
-        BottomSheetDialog bs = createDarkSheet(act, host, true);
+        BottomSheetDialog bs = createDarkSheet(act, host);
         LinearLayout root = createSheetCardRoot(act);
 
         TextView tvTitle = createSheetTitle(act, "Playback tools");
@@ -792,7 +901,8 @@ final class PlayerOverlayHelper {
         final int accentSoft = accentSoft(host);
         PrefsManager prefs = host.getPrefs();
         VideoItem cur = host.getCurrentItem();
-        boolean isFav = cur != null && cur.path != null && prefs.isFavorite(cur.path);
+        boolean isVault = cur != null && cur.isVaultItem;
+        boolean isFav = !isVault && cur != null && cur.path != null && prefs.isFavorite(cur.path);
         String[] decNames = {"Auto", "HW", "HW+", "SW"};
         int dMode = Math.max(0, Math.min(3, host.getActiveDecoderMode()));
 
@@ -823,7 +933,7 @@ final class PlayerOverlayHelper {
         });
         addToolCell(act, grid, R.drawable.ic_moon, "Night\nMode", host.isNightModeActive(), accent, accentSoft, v -> {
             bs.dismiss();
-            host.onNightModeClicked();
+            PlayerDialogsHelper.showNightModeSheet(act, host);
         });
 
         addToolCell(act, grid, R.drawable.ic_flip, "Mirror\nFlip", host.isMirroredActive(), accent, accentSoft, v -> {
@@ -834,27 +944,31 @@ final class PlayerOverlayHelper {
             bs.dismiss();
             host.onOpenAbRepeat();
         });
-        addToolCell(act, grid, R.drawable.ic_bookmark, "Bookmarks", false, accent, accentSoft, v -> {
-            bs.dismiss();
-            host.onOpenBookmarks();
-        });
+        if (!isVault) {
+            addToolCell(act, grid, R.drawable.ic_bookmark, "Bookmarks", false, accent, accentSoft, v -> {
+                bs.dismiss();
+                host.onOpenBookmarks();
+            });
+        }
         addToolCell(act, grid, R.drawable.ic_eye_outline, host.isVideoDisplayEnabled() ? "Audio Only" : "Show Video", !host.isVideoDisplayEnabled(), accent, accentSoft, v -> {
             bs.dismiss();
             host.setVideoDisplayEnabled(!host.isVideoDisplayEnabled());
         });
 
-        addToolCell(act, grid, R.drawable.ic_fav, "Favourite", isFav, accent, accentSoft, v -> {
-            bs.dismiss();
-            host.onToggleFavouriteClicked();
-        });
-        addToolCell(act, grid, R.drawable.ic_playlist, "Add To\nPlaylist", false, accent, accentSoft, v -> {
-            bs.dismiss();
-            host.onAddToPlaylistClicked();
-        });
-        addToolCell(act, grid, R.drawable.ic_share, "Share\nVideo", false, accent, accentSoft, v -> {
-            bs.dismiss();
-            host.onShareClicked();
-        });
+        if (!isVault) {
+            addToolCell(act, grid, R.drawable.ic_fav, "Favourite", isFav, accent, accentSoft, v -> {
+                bs.dismiss();
+                host.onToggleFavouriteClicked();
+            });
+            addToolCell(act, grid, R.drawable.ic_playlist, "Add To\nPlaylist", false, accent, accentSoft, v -> {
+                bs.dismiss();
+                host.onAddToPlaylistClicked();
+            });
+            addToolCell(act, grid, R.drawable.ic_share, "Share\nVideo", false, accent, accentSoft, v -> {
+                bs.dismiss();
+                host.onShareClicked();
+            });
+        }
         addToolCell(act, grid, R.drawable.ic_info, "Media\nInfo", false, accent, accentSoft, v -> {
             bs.dismiss();
             PlayerDialogsHelper.showDiagnosticsDialog(act, host);
@@ -874,7 +988,7 @@ final class PlayerOverlayHelper {
     }
 
     static void showDecoderSheet(PlayerActivity act, Host host) {
-        BottomSheetDialog bs = createDarkSheet(act, host, true);
+        BottomSheetDialog bs = createDarkSheet(act, host);
         LinearLayout root = createSheetCardRoot(act);
         PrefsManager prefs = host.getPrefs();
 
