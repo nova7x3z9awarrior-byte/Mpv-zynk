@@ -55,7 +55,7 @@ jobs:
       - name: Create temporary release signing key
         if: github.event_name != 'pull_request'
         run: >-
-          keytool -genkeypair -v -keystore my-upload-key.jks
+          keytool -genkeypair -v -keystore my-upload-key.jks -storetype JKS
           -storepass "${{ github.run_id }}-zynk-store"
           -alias upload -keypass "${{ github.run_id }}-zynk-key"
           -keyalg RSA -keysize 2048 -validity 10000
