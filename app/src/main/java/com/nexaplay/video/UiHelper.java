@@ -532,6 +532,7 @@ final class UiHelper {
         ViewGroup.LayoutParams rawLp = sheet.getLayoutParams();
         if (rawLp != null) {
             rawLp.width = targetW;
+            rawLp.height = ViewGroup.LayoutParams.WRAP_CONTENT;
             if (rawLp instanceof androidx.coordinatorlayout.widget.CoordinatorLayout.LayoutParams) {
                 ((androidx.coordinatorlayout.widget.CoordinatorLayout.LayoutParams) rawLp).gravity =
                         Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;

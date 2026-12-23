@@ -227,33 +227,44 @@
                 android:id="@+id/topTitleRow"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
+                android:clipChildren="false"
+                android:clipToPadding="false"
                 android:gravity="center"
                 android:orientation="horizontal"
                 android:paddingHorizontal="12dp">
 
-                <TextView
-                    android:id="@+id/tvDecoderBadge"
+                <FrameLayout
+                    android:id="@+id/btnDecoderBadgeWrap"
                     android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:minHeight="48dp"
+                    android:layout_height="48dp"
+                    android:minWidth="48dp"
                     android:clickable="true"
-                    android:focusable="true"
-                    android:fontFamily="@font/inter"
-                    android:gravity="center"
-                    android:letterSpacing="0.06"
-                    android:paddingHorizontal="8dp"
-                    android:paddingVertical="4dp"
-                    android:text="HW+"
-                    android:textAllCaps="true"
-                    android:textColor="#FF4D1A"
-                    android:textSize="10sp"
-                    android:textStyle="bold" />
+                    android:contentDescription="@string/cd_decoder"
+                    android:focusable="true">
+
+                    <TextView
+                        android:id="@+id/tvDecoderBadge"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_gravity="center"
+                        android:duplicateParentState="true"
+                        android:fontFamily="@font/inter"
+                        android:gravity="center"
+                        android:letterSpacing="0.06"
+                        android:paddingHorizontal="7dp"
+                        android:paddingVertical="2.5dp"
+                        android:text="HW+"
+                        android:textAllCaps="true"
+                        android:textColor="#FF4D1A"
+                        android:textSize="10sp"
+                        android:textStyle="bold" />
+                </FrameLayout>
 
                 <TextView
                     android:id="@+id/tvPlayerTitle"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_marginStart="8dp"
+                    android:layout_marginStart="6dp"
                     android:ellipsize="end"
                     android:fontFamily="@font/inter"
                     android:maxLines="1"
@@ -270,15 +281,18 @@
                 android:id="@+id/topActionsRow"
                 android:layout_width="match_parent"
                 android:layout_height="48dp"
-                android:layout_marginTop="2dp"
+                android:layout_marginTop="0dp"
                 android:clipChildren="false"
                 android:clipToPadding="false">
 
                 <LinearLayout
+                    android:id="@+id/topLeftActionsGroup"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_alignParentStart="true"
                     android:layout_centerVertical="true"
+                    android:clipChildren="false"
+                    android:clipToPadding="false"
                     android:gravity="center_vertical"
                     android:orientation="horizontal">
 
@@ -309,10 +323,13 @@
                 </LinearLayout>
 
                 <LinearLayout
+                    android:id="@+id/topRightActionsGroup"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_alignParentEnd="true"
                     android:layout_centerVertical="true"
+                    android:clipChildren="false"
+                    android:clipToPadding="false"
                     android:gravity="center_vertical"
                     android:orientation="horizontal">
 
@@ -380,6 +397,8 @@
                 android:layout_height="wrap_content"
                 android:layout_gravity="end"
                 android:layout_marginBottom="4dp"
+                android:clipChildren="false"
+                android:clipToPadding="false"
                 android:gravity="center_vertical"
                 android:orientation="horizontal"
                 android:paddingEnd="0dp">
@@ -517,6 +536,8 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginBottom="0dp"
+                android:clipChildren="false"
+                android:clipToPadding="false"
                 android:gravity="center_vertical"
                 android:orientation="horizontal"
                 android:paddingHorizontal="2dp">
@@ -583,7 +604,7 @@
                     android:contentDescription="@string/cd_lock_screen"
                     android:focusable="true"
                     android:padding="14dp"
-                    android:src="@drawable/ic_lock_padlock"
+                    android:src="@drawable/ic_lock_open"
                     app:tint="#F8F8F8" />
 
                 <LinearLayout

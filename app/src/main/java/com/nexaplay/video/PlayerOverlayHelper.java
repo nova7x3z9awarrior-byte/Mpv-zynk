@@ -969,6 +969,10 @@ final class PlayerOverlayHelper {
                 host.onShareClicked();
             });
         }
+        addToolCell(act, grid, R.drawable.ic_customize, "HUD\nLayout", false, accent, accentSoft, v -> {
+            bs.dismiss();
+            PlayerDialogsHelper.showHudLayoutCustomizerSheet(act, host);
+        });
         addToolCell(act, grid, R.drawable.ic_info, "Media\nInfo", false, accent, accentSoft, v -> {
             bs.dismiss();
             PlayerDialogsHelper.showDiagnosticsDialog(act, host);
@@ -994,28 +998,64 @@ final class PlayerOverlayHelper {
 
         TextView tvTitle = createSheetTitle(act, "Decoder");
         LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(-2, -2);
-        tlp.bottomMargin = UiHelper.dp(act, 12);
+        tlp.bottomMargin = UiHelper.dp(act, 10);
         root.addView(tvTitle, tlp);
 
+        MaxHeightScrollView scroll = new MaxHeightScrollView(act);
+        scroll.setMaxHeightFraction(0.62f);
+        LinearLayout body = new LinearLayout(act);
+        body.setOrientation(LinearLayout.VERTICAL);
+
         final int accent = accent(host);
+        final int accentSoft = accentSoft(host);
         int curMode = host.getActiveDecoderMode();
         final boolean[] fileOnly = {false};
 
         String[] names = {
-                "Auto (Recommended)",
-                "HW (Hardware MediaCodec)",
-                "HW+ (Enhanced Surface)",
-                "SW (Software Decoding)"
+                "Auto (Best)",
+                "HW (MediaCodec)",
+                "HW+ (Surface)",
+                "SW (Software)"
         };
-        for (int i = 0; i < names.length; i++) {
-            final int m = i;
-            root.addView(makeRadioRow(act, names[i], curMode == i, accent, v -> {
-                bs.dismiss();
-                host.onDecoderSelected(m, fileOnly[0]);
-            }));
+        int gap = UiHelper.dp(act, 8);
+        for (int rowIdx = 0; rowIdx < 2; rowIdx++) {
+            LinearLayout row = new LinearLayout(act);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(-1, -2);
+            if (rowIdx > 0) rlp.topMargin = gap;
+            for (int colIdx = 0; colIdx < 2; colIdx++) {
+                final int m = rowIdx * 2 + colIdx;
+                boolean selected = curMode == m;
+                TextView chip = new TextView(act);
+                chip.setText(names[m]);
+                chip.setTextColor(selected ? accent : NexaTheme.textPrimary(true));
+                chip.setTypeface(NexaTheme.inter(act, selected ? 700 : 500));
+                chip.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
+                chip.setGravity(Gravity.CENTER);
+                chip.setSingleLine(true);
+                chip.setEllipsize(TextUtils.TruncateAt.END);
+                chip.setPadding(UiHelper.dp(act, 10), 0, UiHelper.dp(act, 10), 0);
+                GradientDrawable bg = new GradientDrawable();
+                bg.setCornerRadius(UiHelper.dp(act, 14));
+                bg.setColor(selected ? accentSoft : NexaTheme.pillBg(true));
+                bg.setStroke(UiHelper.dp(act, 1), selected ? accent : NexaTheme.lineSubtle(true));
+                chip.setBackground(bg);
+                chip.setOnClickListener(v -> {
+                    bs.dismiss();
+                    host.onDecoderSelected(m, fileOnly[0]);
+                });
+                LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(0, UiHelper.dp(act, 48), 1f);
+                if (colIdx == 0) clp.setMarginEnd(gap);
+                row.addView(chip, clp);
+            }
+            body.addView(row, rlp);
         }
 
-        root.addView(makeSubtleDivider(act));
+        View div = new View(act);
+        div.setBackgroundColor(NexaTheme.lineSubtle(true));
+        LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(-1, UiHelper.dp(act, 1));
+        dlp.setMargins(0, UiHelper.dp(act, 10), 0, UiHelper.dp(act, 4));
+        body.addView(div, dlp);
 
         CheckBox cbFileOnly = new CheckBox(act);
         cbFileOnly.setChecked(false);
@@ -1023,10 +1063,10 @@ final class PlayerOverlayHelper {
         cbFileOnly.setText("Apply to this file only");
         cbFileOnly.setTextColor(NexaTheme.textPrimary(true));
         cbFileOnly.setTypeface(NexaTheme.inter(act, 400));
-        cbFileOnly.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
+        cbFileOnly.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
         cbFileOnly.setMinimumHeight(UiHelper.dp(act, 48));
         cbFileOnly.setOnCheckedChangeListener((b, chk) -> fileOnly[0] = chk);
-        root.addView(cbFileOnly);
+        body.addView(cbFileOnly);
 
         CheckBox cbSwAudio = new CheckBox(act);
         cbSwAudio.setChecked(prefs.isSwAudioDecoder());
@@ -1034,13 +1074,16 @@ final class PlayerOverlayHelper {
         cbSwAudio.setText("Use SW audio decoder");
         cbSwAudio.setTextColor(NexaTheme.textPrimary(true));
         cbSwAudio.setTypeface(NexaTheme.inter(act, 400));
-        cbSwAudio.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
+        cbSwAudio.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
         cbSwAudio.setMinimumHeight(UiHelper.dp(act, 48));
         cbSwAudio.setOnCheckedChangeListener((b, chk) -> {
             bs.dismiss();
             host.onToggleSwAudioDecoder(chk);
         });
-        root.addView(cbSwAudio);
+        body.addView(cbSwAudio);
+
+        scroll.addView(body);
+        root.addView(scroll);
 
         bs.setContentView(root);
         UiHelper.setupCompactPlayerSheet(bs);

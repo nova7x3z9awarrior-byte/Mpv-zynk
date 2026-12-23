@@ -1764,6 +1764,71 @@ class ZynkUpgradeRobolectricTest {
         assertEquals("EXT_FILE:/storage/emulated/0/Movies/old.clip.srt", pm.getSavedSubTrackSpec(newPath))
         assertEquals(0L, pm.getPosition(oldPath))
     }
+
+    @Test
+    fun hudLayoutPrefsAndPlayerXmlGroups_persistIndependentlyAndMeetTouchTargets() {
+        val ctx = ApplicationProvider.getApplicationContext<Context>()
+        val rawPrefs = ctx.getSharedPreferences("nexa_cfg", Context.MODE_PRIVATE)
+        rawPrefs.edit().clear().commit()
+        val pm = PrefsManager(ctx)
+
+        // Independent transforms across all 10 control groups (including time_current vs time_total)
+        pm.setControlTransform("top_title", 1.20f, 12, -8)
+        pm.setControlTransform("top_left", 0.90f, -15, 6)
+        pm.setControlTransform("top_right", 1.10f, 20, -4)
+        pm.setControlTransform("float_6", 0.85f, -10, 14)
+        pm.setControlTransform("seek_bar", 1.15f, 0, -12)
+        pm.setControlTransform("time_current", 1.25f, 18, 9)
+        pm.setControlTransform("time_total", 0.80f, -22, -16)
+        pm.setControlTransform("lock_btn", 1.35f, 10, -20)
+        pm.setControlTransform("aspect_btn", 0.95f, -8, 12)
+        pm.setControlTransform("resume_pill", 1.12f, 24, -18)
+
+        assertEquals(1.25f, pm.getControlScale("time_current"), 0.001f)
+        assertEquals(18, pm.getControlOffsetX("time_current"))
+        assertEquals(9, pm.getControlOffsetY("time_current"))
+
+        assertEquals(0.80f, pm.getControlScale("time_total"), 0.001f)
+        assertEquals(-22, pm.getControlOffsetX("time_total"))
+        assertEquals(-16, pm.getControlOffsetY("time_total"))
+
+        pm.resetControlTransform("time_current")
+        assertEquals(1.0f, pm.getControlScale("time_current"), 0.001f)
+        assertEquals(0, pm.getControlOffsetX("time_current"))
+        assertEquals(0, pm.getControlOffsetY("time_current"))
+        assertEquals(0.80f, pm.getControlScale("time_total"), 0.001f)
+
+        pm.resetAllControlTransforms()
+        for (id in PrefsManager.HUD_CONTROL_IDS) {
+            assertEquals(1.0f, pm.getControlScale(id), 0.001f)
+            assertEquals(0, pm.getControlOffsetX(id))
+            assertEquals(0, pm.getControlOffsetY(id))
+        }
+
+        // Inflate activity_player.xml and verify all grouped containers, compact decoder wrap, & open lock icon
+        val themedCtx = android.view.ContextThemeWrapper(ctx, R.style.PlayerTheme)
+        val root = android.view.LayoutInflater.from(themedCtx).inflate(R.layout.activity_player, null)
+        val decWrap = root.findViewById<android.view.View>(R.id.btnDecoderBadgeWrap)
+        val decBadge = root.findViewById<android.widget.TextView>(R.id.tvDecoderBadge)
+        val leftGroup = root.findViewById<android.view.ViewGroup>(R.id.topLeftActionsGroup)
+        val rightGroup = root.findViewById<android.view.ViewGroup>(R.id.topRightActionsGroup)
+        val floatGroup = root.findViewById<android.view.ViewGroup>(R.id.floatingActionsRow)
+        val lockBtn = root.findViewById<android.widget.ImageView>(R.id.btnLockScreen)
+        val aspectBtn = root.findViewById<android.widget.ImageView>(R.id.btnFullscreen)
+        val startOverBtn = root.findViewById<android.view.View>(R.id.btnStartOver)
+        val min48 = UiHelper.dp(ctx, 48f)
+
+        assertNotNull(decWrap)
+        assertTrue(decWrap.minimumWidth >= min48)
+        assertTrue(decWrap.layoutParams.height >= min48)
+        assertTrue(decBadge.layoutParams.height == android.view.ViewGroup.LayoutParams.WRAP_CONTENT)
+        assertEquals(2, leftGroup.childCount)
+        assertEquals(3, rightGroup.childCount)
+        assertEquals(6, floatGroup.childCount)
+        assertNotNull(lockBtn.drawable)
+        assertNotNull(aspectBtn)
+        assertNotNull(startOverBtn)
+    }
 }
 
 

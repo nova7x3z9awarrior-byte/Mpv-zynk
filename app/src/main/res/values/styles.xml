@@ -50,6 +50,7 @@
         <item name="android:textColorSecondary">@color/nexa_text_secondary</item>
         <item name="alertDialogTheme">@style/NexaDialogTheme</item>
         <item name="android:alertDialogTheme">@style/NexaDialogTheme</item>
+        <item name="bottomSheetDialogTheme">@style/NexaBottomSheetTheme</item>
     </style>
 
     <style name="PlayerWindowAnimation" parent="@android:style/Animation.Activity">

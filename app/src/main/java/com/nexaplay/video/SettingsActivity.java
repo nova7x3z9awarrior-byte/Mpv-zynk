@@ -255,6 +255,10 @@ public class SettingsActivity extends AppCompatActivity {
         addS(R.drawable.ic_eye_outline, "Detailed video badges", "Show NEW, SRT, 4K, Completed & progress", prefs.isShowVideoBadges(), v -> prefs.raw().edit().putBoolean("show_video_badges", v).apply());
         addS(R.drawable.ic_history, "Show remaining time", "Display -00:00 instead of total duration", prefs.isShowRemainingTime(), v -> prefs.raw().edit().putBoolean("show_rem_time", v).apply());
         addS(R.drawable.ic_history, "Show clock with controls", "Display current clock in player HUD", prefs.isShowPlayerClock(), v -> prefs.raw().edit().putBoolean("show_player_clock", v).apply());
+        addA(R.drawable.ic_customize, "Reset HUD layout", "Restore default size and position for all player controls", "Reset", () -> {
+            prefs.resetAllControlTransforms();
+            Toast.makeText(this, "Player HUD layout reset", Toast.LENGTH_SHORT).show();
+        });
 
         addH("Subtitles");
         String[] langCodes = {"", "en", "ur", "hi", "ar", "ja", "es"};

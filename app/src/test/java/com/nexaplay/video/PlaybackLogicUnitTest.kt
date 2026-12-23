@@ -1282,6 +1282,52 @@ class PlaybackLogicUnitTest {
         val fxSrc = readSrc("java/com/nexaplay/video/NexaAudioFxHelper.java")
         assertFalse(fxSrc.contains("void release()"))
     }
+
+    @Test
+    fun hudLayoutCustomizerDecoderSheetAndResumeHardening_verified() {
+        fun readSrc(rel: String): String = listOf(
+            File("src/main/$rel"),
+            File("app/src/main/$rel")
+        ).first { it.exists() }.readText()
+
+        val playerXml = readSrc("res/layout/activity_player.xml")
+        assertTrue(playerXml.contains("android:id=\"@+id/btnDecoderBadgeWrap\""))
+        assertTrue(playerXml.contains("android:id=\"@+id/topLeftActionsGroup\""))
+        assertTrue(playerXml.contains("android:id=\"@+id/topRightActionsGroup\""))
+        assertTrue(playerXml.contains("android:src=\"@drawable/ic_lock_open\""))
+        assertTrue(playerXml.contains("android:id=\"@+id/tvCurrentTime\""))
+        assertTrue(playerXml.contains("android:id=\"@+id/tvRemainingTime\""))
+
+        val stylesXml = readSrc("res/values/styles.xml")
+        assertTrue(stylesXml.contains("<item name=\"bottomSheetDialogTheme\">@style/NexaBottomSheetTheme</item>"))
+
+        val uiHelperSrc = readSrc("java/com/nexaplay/video/UiHelper.java")
+        assertTrue(uiHelperSrc.contains("rawLp.height = ViewGroup.LayoutParams.WRAP_CONTENT;"))
+
+        val overlaySrc = readSrc("java/com/nexaplay/video/PlayerOverlayHelper.java")
+        assertTrue(overlaySrc.contains("\"HUD\\nLayout\""))
+        assertTrue(overlaySrc.contains("showHudLayoutCustomizerSheet"))
+        assertTrue(overlaySrc.contains("Auto (Best)"))
+
+        val dialogsSrc = readSrc("java/com/nexaplay/video/PlayerDialogsHelper.java")
+        assertTrue(dialogsSrc.contains("showHudLayoutCustomizerSheet"))
+        assertTrue(dialogsSrc.contains("\"time_current\""))
+        assertTrue(dialogsSrc.contains("\"time_total\""))
+        assertTrue(dialogsSrc.contains("\"lock_btn\""))
+        assertTrue(dialogsSrc.contains("\"aspect_btn\""))
+        assertTrue(dialogsSrc.contains("\"resume_pill\""))
+
+        val playerSrc = readSrc("java/com/nexaplay/video/PlayerActivity.java")
+        assertTrue(playerSrc.contains("R.drawable.ic_lock_open"))
+        assertTrue(playerSrc.contains("applyHudTransforms()"))
+        assertTrue(playerSrc.contains("if (h.attachedCallbacks != holderCallbacks)"))
+        assertTrue(playerSrc.contains("boolean ownsHolder = (holder.attachedCallbacks == holderCallbacks);"))
+        assertTrue(playerSrc.contains("Boolean.TRUE.equals(isMpvSeeking)"))
+        assertTrue(playerSrc.contains("item.duration <= 0L || item.width <= 0 || item.height <= 0"))
+
+        val mainSrc = readSrc("java/com/nexaplay/video/MainActivity.java")
+        assertTrue(mainSrc.contains("lastResumeClickElapsedMs"))
+    }
 }
 
 

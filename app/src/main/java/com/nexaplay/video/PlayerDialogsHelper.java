@@ -80,6 +80,10 @@ final class PlayerDialogsHelper {
         void setNightModeActive(boolean enabled);
         int getNightModeIntensity();
         void setNightModeIntensity(int pct);
+        void applyHudTransforms();
+        void setHudPreviewMode(boolean active, @Nullable String focusControlId);
+        void resetHudControlTransform(String id);
+        void resetAllHudTransforms();
     }
 
     private PlayerDialogsHelper() {}
@@ -1179,5 +1183,268 @@ final class PlayerDialogsHelper {
             });
             curRow.addView(c, lp);
         }
+    }
+
+    static void showHudLayoutCustomizerSheet(PlayerActivity act, Host host) {
+        final int token = host.beginModal();
+        final PrefsManager prefs = host.getPrefs();
+        final int accent = prefs.getAccentColor();
+        final int accentSoft = prefs.getAccentSoftColor();
+
+        final String[] ids = {
+                "top_title", "top_left", "top_right",
+                "float_6", "seek_bar", "time_current", "time_total",
+                "lock_btn", "aspect_btn", "resume_pill"
+        };
+        final String[] labels = {
+                "Title", "Back & Queue", "Top Icons (3)",
+                "Utility Icons (6)", "Progress Bar", "Left Time", "Right Time",
+                "Lock Button", "Aspect Button", "Resume Pill"
+        };
+        final boolean[] isTopControl = {
+                true, true, true,
+                false, false, false, false,
+                false, false, false
+        };
+
+        final int[] selectedIdx = {0};
+        final boolean[] dockTop = {false};
+        final boolean[] syncingSliders = {false};
+
+        Dialog dlg = new Dialog(act, android.R.style.Theme_Translucent_NoTitleBar);
+        dlg.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE);
+        dlg.setCancelable(true);
+        dlg.setCanceledOnTouchOutside(false);
+        host.registerActiveDialog(dlg);
+
+        LinearLayout card = new LinearLayout(act);
+        card.setOrientation(LinearLayout.VERTICAL);
+        GradientDrawable cardBg = new GradientDrawable();
+        cardBg.setColor(0xEB14171F);
+        cardBg.setCornerRadius(UiHelper.dp(act, 20));
+        card.setBackground(cardBg);
+        card.setPadding(UiHelper.dp(act, 16), UiHelper.dp(act, 12), UiHelper.dp(act, 16), UiHelper.dp(act, 14));
+
+        // Top action row: Title, Dock toggle, Reset, Reset All, Done
+        LinearLayout header = new LinearLayout(act);
+        header.setOrientation(LinearLayout.HORIZONTAL);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+
+        TextView tvTitle = new TextView(act);
+        tvTitle.setText("HUD Layout");
+        tvTitle.setTextColor(0xFFF8FAFC);
+        tvTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f);
+        tvTitle.setTypeface(NexaTheme.inter(act, 700));
+        header.addView(tvTitle, new LinearLayout.LayoutParams(0, -2, 1f));
+
+        TextView btnDock = makeHudPanelBtn(act, "Bottom", 0xFFCBD5E1, false, accent);
+        TextView btnResetOne = makeHudPanelBtn(act, "Reset", 0xFFCBD5E1, false, accent);
+        TextView btnResetAll = makeHudPanelBtn(act, "Reset All", 0xFFFCA5A5, false, accent);
+        TextView btnDone = makeHudPanelBtn(act, "Done", accent, true, accent);
+        header.addView(btnDock);
+        header.addView(btnResetOne);
+        header.addView(btnResetAll);
+        header.addView(btnDone);
+        card.addView(header);
+
+        // Horizontal chip strip for the 10 independent controls
+        android.widget.HorizontalScrollView chipScroll = new android.widget.HorizontalScrollView(act);
+        chipScroll.setHorizontalScrollBarEnabled(false);
+        LinearLayout chipRow = new LinearLayout(act);
+        chipRow.setOrientation(LinearLayout.HORIZONTAL);
+        chipRow.setGravity(Gravity.CENTER_VERTICAL);
+        TextView[] chips = new TextView[ids.length];
+
+        // Slider value views & SeekBars
+        final SeekBar[] sbScale = new SeekBar[1];
+        final SeekBar[] sbX = new SeekBar[1];
+        final SeekBar[] sbY = new SeekBar[1];
+        final TextView[] tvScaleVal = new TextView[1];
+        final TextView[] tvXVal = new TextView[1];
+        final TextView[] tvYVal = new TextView[1];
+
+        Runnable applyWindowPosition = () -> {
+            android.view.Window win = dlg.getWindow();
+            if (win == null) return;
+            win.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT));
+            win.clearFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+            win.addFlags(android.view.WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL);
+            android.view.WindowManager.LayoutParams lp = win.getAttributes();
+            int sw = act.getResources().getDisplayMetrics().widthPixels;
+            lp.width = Math.min(Math.round(sw * 0.94f), UiHelper.dp(act, 440));
+            lp.height = ViewGroup.LayoutParams.WRAP_CONTENT;
+            lp.gravity = (dockTop[0] ? Gravity.TOP : Gravity.BOTTOM) | Gravity.CENTER_HORIZONTAL;
+            lp.y = UiHelper.dp(act, 14);
+            lp.dimAmount = 0f;
+            win.setAttributes(lp);
+            btnDock.setText(dockTop[0] ? "Top \u2195" : "Bottom \u2195");
+        };
+
+        Runnable refreshControlsUi = () -> {
+            String curId = ids[selectedIdx[0]];
+            for (int i = 0; i < chips.length; i++) {
+                boolean active = i == selectedIdx[0];
+                chips[i].setTextColor(active ? Color.WHITE : 0xFFE2E8F0);
+                GradientDrawable bg = new GradientDrawable();
+                bg.setCornerRadius(UiHelper.dp(act, 16));
+                if (active) {
+                    bg.setColor(accent);
+                } else {
+                    bg.setColor(0xFF232836);
+                    bg.setStroke(UiHelper.dp(act, 1), 0xFF333B4F);
+                }
+                chips[i].setBackground(bg);
+            }
+            float sc = prefs.getControlScale(curId);
+            int ox = prefs.getControlOffsetX(curId);
+            int oy = prefs.getControlOffsetY(curId);
+            int scPct = Math.max(60, Math.min(160, Math.round(sc * 100f)));
+
+            syncingSliders[0] = true;
+            sbScale[0].setProgress(scPct - 60);
+            sbX[0].setProgress(ox + 150);
+            sbY[0].setProgress(oy + 150);
+            tvScaleVal[0].setText(scPct + "%");
+            tvXVal[0].setText((ox > 0 ? "+" : "") + ox + " dp");
+            tvYVal[0].setText((oy > 0 ? "+" : "") + oy + " dp");
+            syncingSliders[0] = false;
+
+            host.setHudPreviewMode(true, curId);
+        };
+
+        for (int i = 0; i < ids.length; i++) {
+            final int idx = i;
+            TextView chip = new TextView(act);
+            chip.setText(labels[i]);
+            chip.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+            chip.setTypeface(NexaTheme.inter(act, 600));
+            chip.setGravity(Gravity.CENTER);
+            chip.setSingleLine(true);
+            chip.setPadding(UiHelper.dp(act, 14), 0, UiHelper.dp(act, 14), 0);
+            chip.setMinimumHeight(UiHelper.dp(act, 48));
+            chip.setOnClickListener(v -> {
+                selectedIdx[0] = idx;
+                dockTop[0] = !isTopControl[idx];
+                applyWindowPosition.run();
+                refreshControlsUi.run();
+            });
+            chips[i] = chip;
+            LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(-2, UiHelper.dp(act, 48));
+            clp.setMarginEnd(UiHelper.dp(act, 6));
+            chipRow.addView(chip, clp);
+        }
+        chipScroll.addView(chipRow);
+        LinearLayout.LayoutParams cslp = new LinearLayout.LayoutParams(-1, -2);
+        cslp.topMargin = UiHelper.dp(act, 6);
+        cslp.bottomMargin = UiHelper.dp(act, 6);
+        card.addView(chipScroll, cslp);
+
+        SeekBar.OnSeekBarChangeListener sliderListener = new SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
+                if (syncingSliders[0]) return;
+                String curId = ids[selectedIdx[0]];
+                int scPct = sbScale[0].getProgress() + 60;
+                int ox = sbX[0].getProgress() - 150;
+                int oy = sbY[0].getProgress() - 150;
+                tvScaleVal[0].setText(scPct + "%");
+                tvXVal[0].setText((ox > 0 ? "+" : "") + ox + " dp");
+                tvYVal[0].setText((oy > 0 ? "+" : "") + oy + " dp");
+                prefs.setControlTransform(curId, scPct / 100f, ox, oy);
+                host.applyHudTransforms();
+            }
+            @Override public void onStartTrackingTouch(SeekBar seekBar) {}
+            @Override public void onStopTrackingTouch(SeekBar seekBar) {}
+        };
+
+        sbScale[0] = new SeekBar(act);
+        sbScale[0].setMax(100); // 60% .. 160%
+        tvScaleVal[0] = new TextView(act);
+        card.addView(makeHudSliderRow(act, "Size", sbScale[0], tvScaleVal[0], accent, sliderListener));
+
+        sbX[0] = new SeekBar(act);
+        sbX[0].setMax(300); // -150 .. +150 dp
+        tvXVal[0] = new TextView(act);
+        card.addView(makeHudSliderRow(act, "Left / Right", sbX[0], tvXVal[0], accent, sliderListener));
+
+        sbY[0] = new SeekBar(act);
+        sbY[0].setMax(300); // -150 .. +150 dp
+        tvYVal[0] = new TextView(act);
+        card.addView(makeHudSliderRow(act, "Up / Down", sbY[0], tvYVal[0], accent, sliderListener));
+
+        btnDock.setOnClickListener(v -> {
+            dockTop[0] = !dockTop[0];
+            applyWindowPosition.run();
+        });
+        btnResetOne.setOnClickListener(v -> {
+            String curId = ids[selectedIdx[0]];
+            host.resetHudControlTransform(curId);
+            refreshControlsUi.run();
+        });
+        btnResetAll.setOnClickListener(v -> {
+            host.resetAllHudTransforms();
+            refreshControlsUi.run();
+        });
+        btnDone.setOnClickListener(v -> dlg.dismiss());
+
+        androidx.core.widget.NestedScrollView wrap = new androidx.core.widget.NestedScrollView(act);
+        wrap.addView(card);
+        dlg.setContentView(wrap);
+        dlg.setOnDismissListener(d -> {
+            host.setHudPreviewMode(false, null);
+            host.endModal(token);
+        });
+        dockTop[0] = !isTopControl[0];
+        dlg.show();
+        applyWindowPosition.run();
+        refreshControlsUi.run();
+    }
+
+    private static TextView makeHudPanelBtn(
+            PlayerActivity act, String text, int fg, boolean accentBold, int accent) {
+        TextView tv = new TextView(act);
+        tv.setText(text);
+        tv.setTextColor(accentBold ? accent : fg);
+        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
+        tv.setTypeface(NexaTheme.inter(act, accentBold ? 700 : 600));
+        tv.setGravity(Gravity.CENTER);
+        tv.setSingleLine(true);
+        tv.setMinimumHeight(UiHelper.dp(act, 48));
+        tv.setMinimumWidth(UiHelper.dp(act, 48));
+        tv.setPadding(UiHelper.dp(act, 8), 0, UiHelper.dp(act, 8), 0);
+        return tv;
+    }
+
+    private static LinearLayout makeHudSliderRow(
+            PlayerActivity act,
+            String label,
+            SeekBar sb,
+            TextView tvVal,
+            int accent,
+            SeekBar.OnSeekBarChangeListener listener) {
+        LinearLayout row = new LinearLayout(act);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setMinimumHeight(UiHelper.dp(act, 48));
+
+        TextView tvLbl = new TextView(act);
+        tvLbl.setText(label);
+        tvLbl.setTextColor(0xFFCBD5E1);
+        tvLbl.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+        tvLbl.setTypeface(NexaTheme.inter(act, 500));
+        row.addView(tvLbl, new LinearLayout.LayoutParams(UiHelper.dp(act, 82), -2));
+
+        sb.setProgressTintList(ColorStateList.valueOf(accent));
+        sb.setThumbTintList(ColorStateList.valueOf(accent));
+        sb.setOnSeekBarChangeListener(listener);
+        row.addView(sb, new LinearLayout.LayoutParams(0, UiHelper.dp(act, 48), 1f));
+
+        tvVal.setTextColor(0xFFF8FAFC);
+        tvVal.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+        tvVal.setTypeface(NexaTheme.inter(act, 600));
+        tvVal.setFontFeatureSettings("tnum");
+        tvVal.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
+        tvVal.setSingleLine(true);
+        row.addView(tvVal, new LinearLayout.LayoutParams(UiHelper.dp(act, 54), -2));
+        return row;
     }
 }

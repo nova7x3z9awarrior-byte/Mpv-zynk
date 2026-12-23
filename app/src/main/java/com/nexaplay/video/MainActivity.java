@@ -3754,12 +3754,20 @@ public class MainActivity extends AppCompatActivity {
         return -1;
     }
 
+    private long lastResumeClickElapsedMs = 0L;
+
     private void resumeLast() {
+        long nowMs = android.os.SystemClock.elapsedRealtime();
+        if (nowMs - lastResumeClickElapsedMs < 450L) return;
+        lastResumeClickElapsedMs = nowMs;
         if (prefs != null && !prefs.isRepoHydrated()) {
             scanExec.execute(() -> {
                 prefs.ensureRepoHydrated();
                 runOnUiThread(() -> {
-                    if (!isFinishing() && !isDestroyed()) resumeLast();
+                    if (!isFinishing() && !isDestroyed()) {
+                        lastResumeClickElapsedMs = 0L;
+                        resumeLast();
+                    }
                 });
             });
             return;

@@ -17,6 +17,7 @@
     <string name="cd_play_pause">Play or Pause</string>
     <string name="cd_next_video">Next Video</string>
     <string name="cd_fit_screen">Aspect Ratio / Fit Screen</string>
+    <string name="cd_decoder">Decoder</string>
     <string name="cd_resume_settings">Resume settings</string>
     <string name="cd_dismiss_start_over">Dismiss Start over</string>
     <string name="tap_again_to_exit">Tap again to exit app</string>

@@ -3,6 +3,7 @@ package com.nexaplay.video;
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.content.res.Configuration;
+import androidx.annotation.Nullable;
 import androidx.appcompat.app.AppCompatDelegate;
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -340,23 +341,57 @@ public class PrefsManager {
     public String getQuickToolsConfig() { return p.getString("quick_tools_cfg_v3", ""); }
     public void setQuickToolsConfig(String cfg) { p.edit().putString("quick_tools_cfg_v3", cfg == null ? "" : cfg).apply(); }
 
-    // --- Unified Player UI Scale ---
+    // --- Per-Control HUD Scale & Offset Customization ---
+    static final String[] HUD_CONTROL_IDS = {
+            "top_title", "top_left", "top_right", "float_6",
+            "seek_bar", "time_current", "time_total",
+            "lock_btn", "aspect_btn", "resume_pill"
+    };
+
     public float getPlayerUiScale() {
         return Math.max(0.75f, Math.min(1.35f, p.getFloat("player_ui_scale_v1", 1.0f)));
     }
     public void setPlayerUiScale(float scale) {
         p.edit().putFloat("player_ui_scale_v1", Math.max(0.75f, Math.min(1.35f, scale))).apply();
     }
-    public float getControlScale(String id) {
-        return getPlayerUiScale();
+    public float getControlScale(@Nullable String id) {
+        if (id == null || id.isEmpty()) return 1.0f;
+        String key = "hud_ctrl_scale_" + id;
+        float fallback = p.contains("player_ui_scale_v1") ? getPlayerUiScale() : 1.0f;
+        return Math.max(0.60f, Math.min(1.60f, p.getFloat(key, fallback)));
     }
-    public int getControlOffsetX(String id) { return 0; }
-    public int getControlOffsetY(String id) { return 0; }
-    public void setControlTransform(String id, float scale, int offXdp, int offYdp) {
-        setPlayerUiScale(scale);
+    public int getControlOffsetX(@Nullable String id) {
+        if (id == null || id.isEmpty()) return 0;
+        return Math.max(-150, Math.min(150, p.getInt("hud_ctrl_x_" + id, 0)));
+    }
+    public int getControlOffsetY(@Nullable String id) {
+        if (id == null || id.isEmpty()) return 0;
+        return Math.max(-150, Math.min(150, p.getInt("hud_ctrl_y_" + id, 0)));
+    }
+    public void setControlTransform(@Nullable String id, float scale, int offXdp, int offYdp) {
+        if (id == null || id.isEmpty()) return;
+        p.edit()
+                .putFloat("hud_ctrl_scale_" + id, Math.max(0.60f, Math.min(1.60f, scale)))
+                .putInt("hud_ctrl_x_" + id, Math.max(-150, Math.min(150, offXdp)))
+                .putInt("hud_ctrl_y_" + id, Math.max(-150, Math.min(150, offYdp)))
+                .apply();
+    }
+    public void resetControlTransform(@Nullable String id) {
+        if (id == null || id.isEmpty()) return;
+        p.edit()
+                .remove("hud_ctrl_scale_" + id)
+                .remove("hud_ctrl_x_" + id)
+                .remove("hud_ctrl_y_" + id)
+                .apply();
     }
     public void resetAllControlTransforms() {
-        p.edit().remove("player_ui_scale_v1").apply();
+        SharedPreferences.Editor ed = p.edit().remove("player_ui_scale_v1");
+        for (String id : HUD_CONTROL_IDS) {
+            ed.remove("hud_ctrl_scale_" + id)
+                    .remove("hud_ctrl_x_" + id)
+                    .remove("hud_ctrl_y_" + id);
+        }
+        ed.apply();
     }
 
     // --- Video Adjustments & Deinterlace & Per-File Overrides ---
@@ -1029,6 +1064,11 @@ public class PrefsManager {
         };
         for (String key : settingsKeys) {
             ed.remove(key);
+        }
+        for (String id : HUD_CONTROL_IDS) {
+            ed.remove("hud_ctrl_scale_" + id)
+                    .remove("hud_ctrl_x_" + id)
+                    .remove("hud_ctrl_y_" + id);
         }
         ed.apply();
     }
